@@ -33,7 +33,7 @@ export function stockCopyText(p: StockSignal): string {
 export function stockText(p: StockSignal): string {
   const s = p.setup;
   const head = `${icon(p)} <b>NEW STOCK CALL</b> (${esc(CLASS_LABEL[p.cls])})\n<b>${esc(p.ticker)}</b> ${esc(p.name !== p.ticker ? `(${p.name}) ` : "")}${s.side === "LONG" ? "🟢 LONG" : "🔴 SHORT"} ${esc(p.timeframe)} · score ${s.confidence}/100 · ${s.riskRewardTp2}R\nTrade it on Binance Futures, TradFi tab: <code>${esc(p.binance)}</code>`;
-  const chop = p.cryptoChoppy ? `\n🌊 <b>Crypto is choppy right now</b>${p.cryptoHeadline ? ` (${esc(p.cryptoHeadline.replace(/^Choppy: /, ""))})` : ""}. Stocks are where the cleaner setups are today.` : "";
+  const chop = p.cryptoChoppy ? `\n🌊 <b>Crypto is choppy right now</b>${p.cryptoHeadline ? ` (${esc(p.cryptoHeadline.replace(/^Choppy: /, "").replace(/\.\s*$/, ""))})` : ""}. Stocks are where the cleaner setups are today.` : "";
   const why = p.qualifies[0] ? `\n${esc(p.qualifies[0])}` : "";
   const pre = `\n<pre>${esc(stockCopyText(p))}</pre>`;
   const hours = `\n🕐 ${esc(p.session)}. The contract trades 24/7, but outside market hours its price can jump at the next open: keep the stop on, and size for a gap.`;
@@ -50,7 +50,7 @@ export function stockKeyboard(p: StockSignal): Keyboard {
   if (guide) row.push({ text: "📖 How to place it", url: guide });
   row.push({ text: "↗ Open on Binance", url: binanceFuturesUrl(p.binance) });
   kb.push(row);
-  if (link("/")) kb.push([{ text: "📈 All stock calls", url: link(`/stocks`)! }]);
+  if (link("/")) kb.push([{ text: "🌐 Live chart", url: link(`/stocks/${p.binance}?tf=${p.timeframe}`)! }, { text: "📈 All stock calls", url: link(`/stocks`)! }]);
   return kb;
 }
 
@@ -60,6 +60,6 @@ export function stockMedia(p: StockSignal): { chart?: string; og?: string } {
   const lv = { entryLow: String(s.entry.low), entryHigh: String(s.entry.high), tp1: String(s.takeProfits[0]?.price ?? ""), tp2: String(s.takeProfits[1]?.price ?? ""), tp3: String(s.takeProfits[2]?.price ?? ""), sl1: String(s.stopLosses[0].price) };
   return {
     chart: link(`/api/chart?${new URLSearchParams({ market: "stock", contract: p.binance, symbol: p.ticker, tf: p.timeframe, side: s.side, ...lv, sl2: String(s.stopLosses[1]?.price ?? "") })}`),
-    og: link(`/api/og?${new URLSearchParams({ symbol: p.ticker, tf: p.timeframe, side: s.side, kind: "confirmed", ...lv, sl2: String(s.stopLosses[1]?.price ?? s.stopLosses[0].price), rr: String(s.riskRewardTp2), lev: String(stockLeverage(p)), conf: String(s.confidence), style: s.style, theme: "foundry" })}`),
+    og: link(`/api/og?${new URLSearchParams({ symbol: p.ticker, tf: p.timeframe, side: s.side, kind: "stock call", ...lv, sl2: String(s.stopLosses[1]?.price ?? s.stopLosses[0].price), rr: String(s.riskRewardTp2), lev: String(stockLeverage(p)), conf: String(s.confidence), style: s.style, theme: "foundry" })}`),
   };
 }

@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
             <div style={{ display: "flex", alignItems: "baseline", gap: 16 }}>
               <div style={{ fontSize: 56, fontWeight: 800 }}>{g("symbol")}</div>
               <div style={{ fontSize: 40, fontWeight: 800, color: accent }}>{side}</div>
-              <div style={{ fontSize: 22, padding: "4px 12px", borderRadius: 999, border: `2px solid ${g("kind") === "confirmed" ? t.mint : t.amber}`, color: g("kind") === "confirmed" ? t.mint : t.amber }}>{g("kind", "speculative")}</div>
+              <div style={{ fontSize: 22, padding: "4px 12px", borderRadius: 999, border: `2px solid ${["confirmed", "stock call"].includes(g("kind")) ? t.mint : t.amber}`, color: ["confirmed", "stock call"].includes(g("kind")) ? t.mint : t.amber }}>{g("kind", "speculative")}</div>
             </div>
             <div style={{ display: "flex", flexDirection: "column", marginTop: 12 }}>
               {row("Entry", `${money(g("entryLow"))} - ${money(g("entryHigh"))}`)}

@@ -60,7 +60,7 @@ export async function stockCardBot(c: StockChat, binance: string, tf: string): P
     const chartUrl = stockMedia(p).chart;
     const img = chartUrl ? await fetchImage(chartUrl) : null;
     if (img) await tgPhoto(c.chatId, img, `<b>${esc(p.ticker)} ${p.setup.side} ${esc(p.timeframe)}</b> · stock call · score ${p.setup.confidence}/100`);
-    return tgSend(c.chatId, stockText(p).replace("NEW STOCK CALL", "STOCK CALL"), { html: true, keyboard: [...stockKeyboard(p), [{ text: "📈 Stocks", callback_data: "stocks" }]] });
+    return tgSend(c.chatId, stockText(p).replace("NEW STOCK CALL", "STOCK CALL"), { html: true, keyboard: [...stockKeyboard(p).map((row) => row.filter((b) => !String((b as { callback_data?: string }).callback_data ?? "").startsWith("stk:"))).filter((row) => row.length), [{ text: "⬅️ Back to stock calls", callback_data: "stocks" }]] });
   }
   const why = r.detail?.watch?.[0] ? `${r.detail.watch[0].what}: ${r.detail.watch[0].why}` : (r.watch_reasons?.[0] ?? "No setup the engine would trade.");
   return tgSend(c.chatId, `<b>${esc(r.symbol)} ${esc(r.timeframe)}</b> (${esc(r.binance_symbol)}): ${r.category === "watching" ? "watching, not a call" : "no call"}\nPrice ${fmtUsd(Number(r.price))} · ${esc(r.outlook)} · score ${Number(r.score) > 0 ? "+" : ""}${Math.round(Number(r.score))}\n${esc(why)}\n<i>${esc(r.session_label ?? "")}</i>`, { html: true, keyboard: [[{ text: "↗ Binance", url: `https://www.binance.com/en/futures/${r.binance_symbol}` }, { text: "📈 Stocks", callback_data: "stocks" }]] });

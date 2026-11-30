@@ -107,7 +107,7 @@ function StockCard({ r }: { r: Row }) {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-semibold">{r.symbol}</span>
+              <a href={`/stocks/${r.binance_symbol}?tf=${r.timeframe}`} className="text-base font-semibold hover:text-mint">{r.symbol}</a>
               <span className="pill pill-gray">{CLASS[r.asset_class]}</span>
               {r.category === "confirmed" ? <span className={`pill ${r.setup_side === "SHORT" ? "pill-red" : "pill-mint"}`}>{r.setup_side} call</span> : r.category === "watching" ? <span className="pill pill-amber">watching</span> : null}
             </div>
@@ -133,7 +133,8 @@ function StockCard({ r }: { r: Row }) {
         ) : null}
         {why ? <p className="line-clamp-3 text-xs text-fg-2">{why}</p> : null}
         <div className="flex flex-wrap gap-2">
-          <a className="btn-ghost text-xs" href={chart} target="_blank" rel="noreferrer">Chart</a>
+          <a className="btn-ghost text-xs" href={`/stocks/${r.binance_symbol}?tf=${r.timeframe}`}>📈 Live chart</a>
+          <a className="btn-ghost text-xs" href={chart} target="_blank" rel="noreferrer">Chart image</a>
           <a className="btn-ghost text-xs" href={`https://www.binance.com/en/futures/${r.binance_symbol}`} target="_blank" rel="noreferrer">Binance ↗</a>
           {s ? <a className="btn-ghost text-xs" href={`/guide?${new URLSearchParams({ venue: "binance", market: "perp", side: s.side, entry: String((s.entry.low + s.entry.high) / 2), entryLow: String(s.entry.low), entryHigh: String(s.entry.high), stop: String(s.stopLosses[0]?.price ?? ""), tp1: String(s.takeProfits[0]?.price ?? ""), tp2: String(s.takeProfits[1]?.price ?? ""), tp3: String(s.takeProfits[2]?.price ?? ""), symbol: r.binance_symbol.replace(/USDT$/, ""), leverage: "2" })}`}>How to place it</a> : null}
         </div>

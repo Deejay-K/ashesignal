@@ -131,9 +131,11 @@ async function yahoo(symbol: string, tf: StockTf): Promise<Candle[]> {
   const range = tf === "1d" ? "2y" : "1y";
   const path = `/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${interval}&range=${range}&includePrePost=false`;
   let lastErr: unknown = null;
-  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+  // STOCK_YAHOO_BASE: tests point this at a local fake; leave it unset in production.
+  const bases = process.env.STOCK_YAHOO_BASE ? [process.env.STOCK_YAHOO_BASE.replace(/\/$/, "")] : ["https://query1.finance.yahoo.com", "https://query2.finance.yahoo.com"];
+  for (const host of bases) {
     try {
-      const j = await fetchJson<YahooChart>(`https://${host}${path}`, { provider: "yahoo", ttl: 240_000, retries: 0, timeoutMs: 10_000, headers: UA });
+      const j = await fetchJson<YahooChart>(`${host}${path}`, { provider: "yahoo", ttl: 240_000, retries: 0, timeoutMs: 10_000, headers: UA });
       const k = parseYahoo(j);
       if (!k.length) throw new ProviderError("yahoo", null, j?.chart?.error?.description ?? `no candles for ${symbol}`);
       return tf === "4h" ? resample(k, TF_MS["4h"]) : k;

@@ -138,7 +138,7 @@ check("track record: crypto headline excludes stock calls", rec.delivered.signal
 check("track record: stock calls counted on their own", rec.stocks.signals === 2 && rec.stocks.stops === 1 && rec.stocks.wins === 1);
 
 // ---------- Release notes ----------
-check("release 57 is the newest and has no long dashes", RELEASES[0].version === "57" && !DASH.test(JSON.stringify(RELEASES[0])));
+check("release 57.2 is the newest and has no long dashes", RELEASES[0].version === "57.2" && !DASH.test(JSON.stringify(RELEASES[0])));
 
 console.log(`\n${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

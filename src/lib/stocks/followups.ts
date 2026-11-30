@@ -91,7 +91,7 @@ export async function runStockFollowups(sb: SupabaseClient, budgetMs = 20_000, c
     if (m.close) patch.closed_at = new Date().toISOString();
     await sb.from("signal_followups").update(patch).eq("id", r.id);
     const b = binanceOf(r.asset_key);
-    const kb: Keyboard = [[{ text: "🔎 Full card", callback_data: `stk:${b}:${r.timeframe}` }, { text: "↗ Binance", url: `https://www.binance.com/en/futures/${b}` }, ...(link("/") ? [{ text: "📈 Stocks", url: link("/stocks")! }] : [])]];
+    const kb: Keyboard = [[{ text: "🔎 Full card", callback_data: `stk:${b}:${r.timeframe}` }, { text: "↗ Binance", url: `https://www.binance.com/en/futures/${b}` }, ...(link("/") ? [{ text: "🌐 Chart", url: link(`/stocks/${b}?tf=${r.timeframe}`)! }] : [])]];
     let card: Blob | string | null = null;
     if ((e.type === "tp2" || e.type === "tp3") && link("/")) {
       const lvl = e.type === "tp2" ? r.tp2 : r.tp3;

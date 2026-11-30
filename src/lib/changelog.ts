@@ -6,6 +6,16 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "57.2",
+    date: "2026-11-30",
+    title: "Live charts for stock calls",
+    items: [
+      "Every stock, ETF, commodity and currency contract now has its own live chart page, like a coin's setup page: candles, moving averages, support and resistance, patterns, and the call's entry zone, targets and stop drawn on it.",
+      "Open it from any card on the Stocks page (tap the name or Live chart), or from the Live chart button under every stock call and follow-up in Telegram.",
+      "The share card on stock calls now says \"stock call\".",
+    ],
+  },
+  {
     version: "57",
     date: "2026-11-30",
     title: "Stock calls: stocks, ETFs, gold and oil",
