@@ -39,6 +39,7 @@ import { globalConditions as conditionsForEvents } from "./market/conditions";
 import { safe } from "./fetch";
 import type { Timeframe } from "./types";
 import type { Opportunity } from "./market/opportunities";
+import { stocksScreen, stockCardBot } from "./stocks/bot";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
@@ -59,7 +60,7 @@ function menuFor(c: ChatCtx, id: MenuId = "main"): Keyboard {
       [{ text: "⚠️ Speculative", callback_data: "cat:speculative" }, { text: "🏦 Spot picks", callback_data: "cat:spot" }],
       [{ text: "🏆 Top 3", callback_data: "top" }, { text: "📊 Screener", callback_data: "screener:score" }],
       [{ text: "🌡 Market today", callback_data: "today" }, { text: "📆 Events", callback_data: "events" }],
-      [{ text: "🚀 Movers", callback_data: "movers" }],
+      [{ text: "🚀 Movers", callback_data: "movers" }, { text: "📈 Stocks", callback_data: "stocks" }],
       BACK,
     ];
     case "trading": return [
@@ -74,6 +75,7 @@ function menuFor(c: ChatCtx, id: MenuId = "main"): Keyboard {
       [{ text: "🔔 My alerts", callback_data: "alerts" }, { text: "➕ Price alert", callback_data: "ask:alert" }],
       [{ text: c.isGroup ? "⭐ Group list" : "⭐ Watchlist", callback_data: "watchlist" }, { text: "➕ Watch a coin", callback_data: "ask:watch" }],
       [{ text: "📣 Auto signals", callback_data: "signals" }, { text: "☀️ Digest now", callback_data: "digest" }],
+      [{ text: "📈 Stock calls", callback_data: "stocks" }, { text: "🔍 Speculative", callback_data: "spec" }],
       BACK,
     ];
     case "tools": return [
@@ -198,6 +200,7 @@ export async function handleCommand(c: ChatCtx, cmdRaw: string, arg: string, ful
     case "/record": case "/trackrecord": return record(c);
     case "/recap": case "/week": return recap(c);
     case "/specalerts": case "/alertsettings": return speculative(c, arg);
+    case "/stocks": case "/stock": case "/stockcalls": return stocksScreen(c, arg);
     case "/whatsnew": case "/updates": return tgSend(c.chatId, releaseHtml(RELEASES.slice(0, 3)), { html: true, keyboard: [[{ text: "Menu", callback_data: "menu" }]] });
     case "/leaderboard": case "/lb": return leaderboard(c);
     case "/optin": return optIn(c, true);
@@ -278,6 +281,8 @@ export async function handleCallback(c: ChatCtx, data: string, callbackId: strin
     case "settings": return a ? settingsSet(c, a, b) : settings(c);
     case "signals": return signals(c, a ?? "");
     case "spec": return speculative(c, a ?? "");
+    case "stocks": return stocksScreen(c, a ?? "");
+    case "stk": return stockCardBot(c, a ?? "", b ?? "4h");
     case "spl": return specLimits(c, a ?? "", b ?? "");
     case "spw": return specCoins(c, a ?? "", b ?? "", d ?? "");
     case "tz": return specTz(c, a ?? "");
@@ -304,7 +309,7 @@ const LABELS: Record<string, string> = {
   "☀️ plan": "/plan", plan: "/plan", "✅ trades": "/trades", trades: "/trades", confirmed: "/trades", "👀 watching": "/watching", watching: "/watching",
   "🔍 coin": "/askcoin", coin: "/askcoin", scan: "/askcoin", "📐 size": "/asksize", size: "/asksize", "👤 me": "/me", me: "/me", "my trades": "/me",
   "📋 menu": "/menu", menu: "/menu", "🤖 ask ai": "/ask", "ask ai": "/ask", "⭐ watchlist": "/watchlist", watchlist: "/watchlist", "🔔 alerts": "/alerts", alerts: "/alerts",
-  today: "/today", spot: "/spot", spec: "/spec", speculative: "/spec", top: "/top", screener: "/screener", record: "/record", events: "/events", heat: "/heat",
+  today: "/today", spot: "/spot", spec: "/spec", speculative: "/spec", top: "/top", screener: "/screener", record: "/record", events: "/events", heat: "/heat", stocks: "/stocks", "📈 stocks": "/stocks", "stock calls": "/stocks",
   holdings: "/holdings", radar: "/holdings", movers: "/movers", gainers: "/movers", learn: "/learn", academy: "/learn", dca: "/dca",
   review: "/review", digest: "/digest", settings: "/settings", help: "/help", journal: "/journal", guide: "/guide", exchange: "/exchange", simulate: "/simulate", simulator: "/simulate",
 };
@@ -389,6 +394,7 @@ async function help(c: ChatCtx) {
     "<b>Alerts and watchlist</b>",
     "/alert BTC above 100000 · /alerts · /watch SOL · /unwatch SOL · /watchlist · /mywatch SOL (groups: personal list)",
     "/signals on|off - automatic message for every new confirmed trade",
+    "/stocks - stock, ETF, gold and oil calls on Binance futures (on or off, live calls)",
     "<b>Groups</b>",
     "/leaderboard · /optin · /optout · /watch and /watchlist act on the group's shared list",
     "<b>Account</b>",
@@ -1011,7 +1017,7 @@ async function signals(c: ChatCtx, arg: string) {
   const scope = c.isGroup ? "this group" : "you";
   const tfOn = (t: string) => !f.tfs || f.tfs.includes(t);
   const kb: Keyboard = [[{ text: on ? "🔕 Turn off" : "🔔 Turn on", callback_data: `signals:${on ? "off" : "on"}` }, { text: "Settings", callback_data: "settings" }]];
-  kb.push([{ text: "🔍 Speculative alerts", callback_data: "spec" }]);
+  kb.push([{ text: "🔍 Speculative alerts", callback_data: "spec" }, { text: "📈 Stock calls", callback_data: "stocks" }]);
   if (on && hasFilters) {
     kb.push(FILTER_TFS.map((t) => ({ text: `${tfOn(t) ? "✅" : "⬜"} ${t}`, callback_data: `sigf:tf:${t}` })));
     kb.push([{ text: `${f.longsOnly ? "⬜" : "✅"} Shorts too`, callback_data: `sigf:side:${f.longsOnly ? "all" : "long"}` }, { text: `${f.longsOnly ? "✅" : "⬜"} Longs only`, callback_data: "sigf:side:long" }]);

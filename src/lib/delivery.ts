@@ -13,6 +13,8 @@ import { GRADING_WINDOW_MS, PRESETS, PRESET_IDS, specCheck, withCustom, cleanCus
 import { livePrices } from "./market/live-price";
 import { selectAll, selectIn } from "./db-pages";
 import { fmtUsd } from "./format";
+import { stockText, stockKeyboard, stockMedia } from "./stocks/telegram";
+import type { StockSignal } from "./stocks/screen";
 
 export const QUEUE_HOURS = 6;
 const LOOKBACK_MS = GRADING_WINDOW_MS; // open trades older than the grading window are not counted as open
@@ -21,7 +23,7 @@ const PERMANENT = /blocked|not found|deactivated|kicked|forbidden|can't initiate
 
 type Status = "sent" | "skipped" | "filtered" | "failed";
 export interface Decision { status: Status; reason: string }
-export interface Recipient { id: string; group: boolean; venue: VenueId; filters?: SignalFilters; spec: PresetId; specTfs: string[] | null; utcOffset?: number | null; watchlist?: string[]; custom?: SpecCustom }
+export interface Recipient { id: string; group: boolean; venue: VenueId; filters?: SignalFilters; spec: PresetId; specTfs: string[] | null; utcOffset?: number | null; watchlist?: string[]; custom?: SpecCustom; /** Stage 57: stock and commodity calls (off unless switched on). */ stock?: boolean }
 interface SpecState { sentToday: number; openSymbols: Set<string>; stoppedAt: Map<string, number>; openCount: number }
 export interface DeliverReport { expired: number; processed: number; left: number; sent: number; decided: number; retried: number; issues: number }
 
@@ -51,9 +53,9 @@ export async function loadRecipients(sb: SupabaseClient): Promise<Recipient[]> {
     for (const cols of sets) { try { return await read(cols); } catch (e) { last = e as Error; } }
     throw new Error(`${table}: ${last?.message} (run supabase/schema.sql once)`);
   };
-  const u = await firstWorking(users, ["tg_user_id, venue, sig_filters, spec_preset, spec_tfs, utc_offset, spec_watchlist, spec_custom", "tg_user_id, venue, sig_filters, spec_preset, spec_tfs", "tg_user_id, venue, sig_filters", "tg_user_id, venue"], "telegram_users");
+  const u = await firstWorking(users, ["tg_user_id, venue, sig_filters, spec_preset, spec_tfs, utc_offset, spec_watchlist, spec_custom, stock_alerts", "tg_user_id, venue, sig_filters, spec_preset, spec_tfs, utc_offset, spec_watchlist, spec_custom", "tg_user_id, venue, sig_filters, spec_preset, spec_tfs", "tg_user_id, venue, sig_filters", "tg_user_id, venue"], "telegram_users");
   const chats = (cols: string) => selectAll<any>((a, b) => sb.from("telegram_chats").select(cols).eq("broadcast", true).order("chat_id", { ascending: true }).range(a, b));
-  const g = await firstWorking(chats, ["chat_id, sig_filters, spec_preset", "chat_id, sig_filters", "chat_id"], "telegram_chats");
+  const g = await firstWorking(chats, ["chat_id, sig_filters, spec_preset, stock_alerts", "chat_id, sig_filters, spec_preset", "chat_id, sig_filters", "chat_id"], "telegram_chats");
   return [
     ...u.map((x: any): Recipient => ({
       id: String(x.tg_user_id), group: false,
@@ -62,8 +64,9 @@ export async function loadRecipients(sb: SupabaseClient): Promise<Recipient[]> {
       spec: (PRESET_IDS as string[]).includes(x.spec_preset) ? (x.spec_preset as PresetId) : "off",
       specTfs: Array.isArray(x.spec_tfs) && x.spec_tfs.length ? x.spec_tfs : null,
       utcOffset: cleanOffset(x.utc_offset), watchlist: cleanWatchlist(x.spec_watchlist), custom: cleanCustom(x.spec_custom),
+      stock: x.stock_alerts === true,
     })),
-    ...g.map((x: any): Recipient => ({ id: String(x.chat_id), group: true, venue: "binance", filters: cleanFilters(x.sig_filters), spec: (PRESET_IDS as string[]).includes(x.spec_preset) ? (x.spec_preset as PresetId) : "off", specTfs: null })),
+    ...g.map((x: any): Recipient => ({ id: String(x.chat_id), group: true, venue: "binance", filters: cleanFilters(x.sig_filters), spec: (PRESET_IDS as string[]).includes(x.spec_preset) ? (x.spec_preset as PresetId) : "off", specTfs: null, stock: x.stock_alerts === true })),
   ];
 }
 
@@ -103,6 +106,12 @@ export function decideConfirmed(r: Recipient, sig: any, listed: VenueId[]): Deci
   if (r.group) return listed.length ? null : { status: "skipped", reason: "Not listed on any exchange the bot scans" };
   if (!listed.includes(r.venue)) return { status: "skipped", reason: `Not listed on ${VENUE_META[r.venue].label}` };
   if (sig.side === "SHORT" && !VENUE_META[r.venue].canShort) return { status: "skipped", reason: `SHORT on ${VENUE_META[r.venue].label}, which is spot only` };
+  return null;
+}
+
+/** Stock calls (stage 57): Binance futures contracts, so no exchange check; only the member's own filters. null = send. */
+export function decideStockCall(r: Recipient, sig: any): Decision | null {
+  if (!passesFilters(r.filters, { timeframe: sig.timeframe, side: sig.side, confidence: sig.confidence })) return { status: "filtered", reason: `Your filter: ${filtersLabel(r.filters)}` };
   return null;
 }
 
@@ -215,7 +224,8 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
   for (const sig of queue) {
     if (Date.now() > deadline) { rep.left++; continue; }
     const p = sig.payload as ConfirmedSignal;
-    const listed = listingsUnknown ? ([...VENUE_IDS] as VenueId[]) : venuesFor(sig.symbol, listings, null);
+    const isStock = sig.kind === "stock";
+    const listed = isStock ? (["binance"] as VenueId[]) : listingsUnknown ? ([...VENUE_IDS] as VenueId[]) : venuesFor(sig.symbol, listings, null);
     const { data: done, error: dErr } = await sb.from("signal_deliveries").select("recipient").eq("signal_id", sig.id);
     if (dErr) { await issue(sb, sig.id, "send", `could not read earlier decisions: ${dErr.message}`); rep.issues++; rep.left++; continue; }
     const decided = new Set((done ?? []).map((d: any) => d.recipient as string));
@@ -231,11 +241,11 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
         else inFlight.add(cl.recipient); // not saved: keep the signal open and try to record it on the next tick
       } else inFlight.add(cl.recipient);
     }
-    const candidates = sig.kind === "confirmed" ? recipients : specRecipients;
+    const candidates = sig.kind === "confirmed" ? recipients : isStock ? recipients.filter((r) => r.stock) : specRecipients;
     // A Confirmed Trade nobody could receive is worth a log line; a speculative setup with no subscribers is the normal case.
     if (!candidates.length && sig.kind === "confirmed") { await issue(sb, sig.id, "recipients", "no member or group has Confirmed Trades switched on"); rep.issues++; }
 
-    const same = sameBet(sig, openFu ?? [], queue);
+    const same = isStock ? [] : sameBet(sig, openFu ?? [], queue);
     let media: { card?: Blob | string | null; chart?: Blob | string | null } | null = null;
     let complete = true, sentHere = 0;
 
@@ -254,7 +264,7 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
       if (deadline - Date.now() < 8_000) { complete = false; break; } // a send can take several seconds: leave room
       if (inFlight.has(r.id)) { complete = false; continue; } // another run is sending to this member right now
       if (Date.now() > deadline) { complete = false; break; }
-      const d = sig.kind === "confirmed" ? decideConfirmed(r, sig, listed) : decideSpec(r, sig, listed, live, specState.get(r.id), started);
+      const d = sig.kind === "confirmed" ? decideConfirmed(r, sig, listed) : isStock ? decideStockCall(r, sig) : decideSpec(r, sig, listed, live, specState.get(r.id), started);
       if (d) { if (await record(sb, sig.id, r.id, sig.kind, d)) rep.decided++; continue; }
 
       // Eligible: claim the member for this signal, then send. Only the run that wins the claim sends.
@@ -265,27 +275,28 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
       }
       const venue = r.group ? (listed[0] ?? "binance") : r.venue;
       let res: SendResult;
-      if (sig.kind === "confirmed") {
+      if (sig.kind === "confirmed" || isStock) {
         if (!media && deadline - Date.now() < 25_000) { complete = false; await sb.from("signal_claims").delete().eq("signal_id", sig.id).eq("recipient", r.id).then(() => null, () => null); break; } // image rendering can take up to 20 s
         if (!media) {
-          const urls = mediaUrls(p);
+          const urls = isStock ? stockMedia(sig.payload as StockSignal) : mediaUrls(p);
           const [card, chart] = await Promise.all([urls.og ? fetchImage(urls.og) : null, urls.chart ? fetchImage(urls.chart) : null]);
           media = { card, chart };
         }
-        const kb: Keyboard = keyboard(p, venue, listed);
-        const og = mediaUrls(p).og;
+        const sp = sig.payload as StockSignal;
+        const kb: Keyboard = isStock ? stockKeyboard(sp) : keyboard(p, venue, listed);
+        const og = isStock ? stockMedia(sp).og : mediaUrls(p).og;
         if (og) kb.push([{ text: "🖼 Open share card", url: og }]);
-        const header = `✅ <b>NEW CONFIRMED: ${esc(sig.symbol)} ${sig.side} ${esc(sig.timeframe)}</b>`;
+        const header = isStock ? `📈 <b>NEW STOCK CALL: ${esc(sig.symbol)} ${sig.side} ${esc(sig.timeframe)}</b>` : `✅ <b>NEW CONFIRMED: ${esc(sig.symbol)} ${sig.side} ${esc(sig.timeframe)}</b>`;
         const imgIds: { card?: string; chart?: string } | null = await tgCardImages(r.id, media, header).catch(() => null);
         if (imgIds) media = { card: imgIds.card ?? media.card, chart: imgIds.chart ?? media.chart };
-        res = await sendRetry(r.id, caption(p, venue, listed, r.group, same), { html: true, keyboard: kb });
+        res = await sendRetry(r.id, isStock ? stockText(sp) : caption(p, venue, listed, r.group, same), { html: true, keyboard: kb });
       } else {
         res = await sendRetry(r.id, specText(p, venue), { html: true, keyboard: keyboard(p, venue, listed) });
       }
 
       if (res.ok) {
         sentHere++; rep.sent++;
-        if (await record(sb, sig.id, r.id, sig.kind, { status: "sent", reason: sig.kind === "confirmed" ? "Sent" : "Sent as a speculative alert" })) rep.decided++;
+        if (await record(sb, sig.id, r.id, sig.kind, { status: "sent", reason: sig.kind === "confirmed" ? "Sent" : isStock ? "Sent as a stock call" : "Sent as a speculative alert" })) rep.decided++;
         const st = specState.get(r.id);
         if (sig.kind === "speculative" && st) { st.sentToday++; st.openCount++; st.openSymbols.add(sig.symbol); }
       } else if (isBotRejected(res)) {
@@ -304,7 +315,7 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
 
     if (sentHere && !sig.broadcast_at) {
       await stamp(sb, sig.id, "broadcast_at");
-      if (sig.kind === "confirmed") await openFollowup(sb, sig, p);
+      if (sig.kind === "confirmed" || isStock) await openFollowup(sb, sig, p);
     }
     if (complete) { await stamp(sb, sig.id, "processed_at"); rep.processed++; } else rep.left++;
   }

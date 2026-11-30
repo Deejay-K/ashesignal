@@ -4,6 +4,8 @@ import { getOhlcv } from "@/lib/market/ohlcv";
 import { analyzeTimeframe } from "@/lib/ta/analysis";
 import { ensureEngineConfig } from "@/lib/engine-config";
 import type { Timeframe } from "@/lib/types";
+import { stockCandles, type StockTf } from "@/lib/stocks/data";
+import { BUILTIN, fromBinance } from "@/lib/stocks/instruments";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -29,7 +31,14 @@ export async function GET(req: NextRequest) {
     : { bg: "#ffffff", panel: "#f3f6f9", grid: "#e5e9ef", fg: "#0f172a", fg2: "#64748b", up: "#0f9d74", down: "#d7263d", zone: "rgba(15,157,116,0.15)", zoneS: "rgba(215,38,61,0.15)", amber: "#b7791f", ema20: "#2563eb", ema50: "#7c3aed", bull: "#0f9d74", bear: "#d7263d" };
 
   let all: Candle[] = [];
-  try { const r = await getOhlcv({ symbol, coingeckoId: q.get("id") ?? undefined }, tf, 300); all = r.candles as Candle[]; } catch { /* drawn empty below */ }
+  // Stage 57: stock calls (market=stock&contract=TSLAUSDT) are drawn from the stock chart, never from a crypto exchange.
+  const contract = q.get("market") === "stock" ? (q.get("contract") ?? "").toUpperCase() : "";
+  try {
+    if (contract) {
+      const inst = BUILTIN.find((i) => i.binance === contract) ?? fromBinance(contract);
+      if (inst && ["1h", "4h", "1d"].includes(tf)) all = (await stockCandles(inst, tf as StockTf, 300)).candles as Candle[];
+    } else { const r = await getOhlcv({ symbol, coingeckoId: q.get("id") ?? undefined }, tf, 300); all = r.candles as Candle[]; }
+  } catch { /* drawn empty below */ }
   await ensureEngineConfig().catch(() => {});
   const a = all.length >= 60 ? analyzeTimeframe(tf, all as never) : null;
   const VIEW = 90;

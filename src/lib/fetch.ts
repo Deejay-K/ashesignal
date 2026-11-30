@@ -34,6 +34,9 @@ const HOST_LIMITS: Record<string, { perMinute: number }> = {
   "api.exchange.coinbase.com": { perMinute: 200 },
   "www.okx.com": { perMinute: 100 },
   "api.bybit.com": { perMinute: 100 },
+  "fapi.binance.com": { perMinute: 300 },
+  "query1.finance.yahoo.com": { perMinute: 60 },
+  "query2.finance.yahoo.com": { perMinute: 60 },
 };
 
 const hostWindows = new Map<string, number[]>();

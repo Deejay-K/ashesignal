@@ -28,7 +28,8 @@ function GuideInner() {
     const side = sp.get("side");
     const lev = n("leverage");
     // Spot-only exchanges (Coinbase) stay on spot: a SHORT there becomes a sell-what-you-hold guide.
-    setMarket(!VENUE_META[v].canShort ? "spot" : side === "SHORT" || lev > 1 ? "perp" : "spot");
+    // Stage 57: stock and commodity calls exist only as futures (market=perp), whatever the leverage.
+    setMarket(!VENUE_META[v].canShort ? "spot" : side === "SHORT" || lev > 1 || sp.get("market") === "perp" ? "perp" : "spot");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const setup = useMemo(() => ({

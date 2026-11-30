@@ -11,13 +11,25 @@ import { safe } from "./fetch";
 import { issue } from "./delivery";
 import { selectIn, selectAll } from "./db-pages";
 import { tgSendDetailed, esc } from "./telegram";
+import { stockCandles } from "./stocks/data";
+import { BUILTIN, binanceOf, fromBinance } from "./stocks/instruments";
 
 const LOOKBACK_MS = GRADING_WINDOW_MS;
 const FORCE_CLOSE_MS = LOOKBACK_MS - 86_400_000;
 
 export interface SettleReport { open: number; graded: number; byOutcome: Record<string, number>; waiting: number; errors: number }
 
-export async function settleOpen(sb: SupabaseClient, budgetMs = 40_000): Promise<SettleReport> {
+/** Stage 57: stock calls are graded on the stock chart (Binance contract, or the real market behind it). */
+async function candlesFor(s: any, ctf: "1h" | "4h", stockK: typeof stockCandles) {
+  if (s.kind !== "stock") return safe(getOhlcv({ symbol: s.symbol, coingeckoId: s.coingecko_id }, ctf, SCREEN_CANDLES));
+  const b = binanceOf(String(s.coingecko_id));
+  const inst = BUILTIN.find((i) => i.binance === b) ?? fromBinance(b);
+  if (!inst) return { ok: false as const, error: `unknown stock contract ${b}` };
+  const k = await safe(stockK(inst, ctf, SCREEN_CANDLES));
+  return k.ok ? { ok: true as const, data: { candles: k.data.candles, quality: k.data.candles.length ? "verified" : "unavailable", source: k.data.source } } : k;
+}
+
+export async function settleOpen(sb: SupabaseClient, budgetMs = 40_000, stockK: typeof stockCandles = stockCandles): Promise<SettleReport> {
   const started = Date.now();
   const rep: SettleReport = { open: 0, graded: 0, byOutcome: {}, waiting: 0, errors: 0 };
   // Every signal in the window (paged), so older open trades are never crowded out by newer ones.
@@ -40,8 +52,8 @@ export async function settleOpen(sb: SupabaseClient, budgetMs = 40_000): Promise
   for (const [key, list] of groups) {
     if (Date.now() - started > budgetMs) { rep.waiting += list.length; continue; }
     const ctf = key.split("|")[1] as "1h" | "4h";
-    const { symbol, coingecko_id } = list[0];
-    const k = await safe(getOhlcv({ symbol, coingeckoId: coingecko_id }, ctf, SCREEN_CANDLES));
+    const { symbol } = list[0];
+    const k = await candlesFor(list[0], ctf, stockK);
     if (!k.ok || k.data.quality !== "verified" || !k.data.candles.length) {
       // Retried quietly on the next tick. A signal that never gets candles is closed as "could not grade" before it leaves the window.
       rep.errors++;

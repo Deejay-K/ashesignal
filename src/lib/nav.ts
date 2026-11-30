@@ -14,6 +14,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { section: "Signals", href: "/plan", label: "Today's plan", hint: "What to do today, in order" },
       { section: "Signals", href: "/opportunities", label: "Trading Discovery", hint: "Confirmed, Watching, Speculative, Spot" },
       { section: "Signals", href: "/movers", label: "Market movers", hint: "Gainers, losers, volume, new confirmations" },
+      { section: "Stocks", href: "/stocks", label: "Stocks & commodities", hint: "Binance stock, ETF, gold and oil futures calls" },
       { section: "Research", href: "/screener", label: "Screener", hint: "Top 100 by any metric" },
       { section: "Research", href: "/scanner", label: "Scanner", hint: "Check any token or contract address" },
       { section: "Research", href: "/discover", label: "Discover", hint: "Trending coins and new pools" },

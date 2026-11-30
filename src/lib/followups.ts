@@ -24,6 +24,7 @@ const link = (p: string) => (SITE() ? `${SITE()}${p}` : undefined);
 const MAX_AGE_DAYS = 10;
 const STALE_MS = 6 * 3_600_000;
 
+export type FollowEvent = Event;
 type Event = { type: "zone" | "tp1" | "tp2" | "tp3" | "sl" | "lost" | "expired"; row: any; price: number | null; reason?: string | null; end?: string | null; byWick?: boolean };
 
 /** Why a signal ended, in a few plain words for the headline of the message. */
@@ -59,7 +60,7 @@ function detect(row: any, price: number): Event[] {
   return out;
 }
 
-function message(e: Event): { text: string; close: boolean } {
+export function message(e: Event): { text: string; close: boolean } {
   const r = e.row; const s = `<b>${esc(r.symbol)} ${r.side} ${esc(r.timeframe)}</b>`;
   const p = e.price != null ? fmtUsd(e.price) : "";
   switch (e.type) {
@@ -84,7 +85,9 @@ function message(e: Event): { text: string; close: boolean } {
 
 export async function runFollowups(sb: SupabaseClient, budgetMs = 40_000): Promise<{ checked: number; events: number; sent: number }> {
   const started = Date.now();
-  const { data: rows } = await sb.from("signal_followups").select("*").is("closed_at", null).order("emitted_at", { ascending: true }).limit(200);
+  // Stage 57: stock calls (asset_key stk:...) have their own follow-ups (stocks/followups.ts): their prices come from
+  // the stock market, never from a crypto exchange that might list a token with the same ticker.
+  const { data: rows } = await sb.from("signal_followups").select("*").is("closed_at", null).not("asset_key", "like", "stk:%").order("emitted_at", { ascending: true }).limit(200);
   if (!rows?.length) return { checked: 0, events: 0, sent: 0 };
   // Stage 56: live prices from the exchanges (CoinGecko only as a cached fallback), so a 5-minute schedule does not use up CoinGecko's limits.
   const price = await livePrices(rows.map((r: any) => ({ id: r.coingecko_id as string, symbol: r.symbol as string })), { timeoutMs: Math.min(15_000, budgetMs / 3) });

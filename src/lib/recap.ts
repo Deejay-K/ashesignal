@@ -59,8 +59,9 @@ export async function loadLedgerRows(sb: SupabaseClient, fromIso: string): Promi
 }
 
 /** The graded record in the shape the Track record page and the bot use. Delivered and not-delivered are separate. */
-export interface LedgerRecord { since: string | null; delivered: Stats; notDelivered: Stats; combined: Stats; byKindTf: { key: string; stats: Stats }[] }
-export function ledgerRecord(rows: LedgerRow[]): LedgerRecord {
+export interface LedgerRecord { since: string | null; delivered: Stats; notDelivered: Stats; combined: Stats; byKindTf: { key: string; stats: Stats }[]; /** Stage 57: stock calls, kept out of the crypto figures. */ stocks: Stats }
+export function ledgerRecord(all: LedgerRow[]): LedgerRecord {
+  const rows = all.filter((r) => r.kind !== "stock");
   const del = rows.filter((r) => r.delivered), nd = rows.filter((r) => !r.delivered);
   const groups = new Map<string, LedgerRow[]>();
   for (const r of del) { const k = `${r.kind} ${r.timeframe}`; (groups.get(k) ?? groups.set(k, []).get(k)!).push(r); }
@@ -68,12 +69,16 @@ export function ledgerRecord(rows: LedgerRow[]): LedgerRecord {
     since: rows.length ? rows.reduce((m, r) => (r.created_at < m ? r.created_at : m), rows[0].created_at) : null,
     delivered: statsOf(del), notDelivered: statsOf(nd), combined: statsOf(rows),
     byKindTf: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, rs]) => ({ key, stats: statsOf(rs) })),
+    stocks: statsOf(all.filter((r) => r.kind === "stock" && r.delivered)),
   };
 }
 
 export async function buildRecap(sb: SupabaseClient, days = 7): Promise<Recap> {
   const to = new Date(), from = new Date(to.getTime() - days * 86_400_000);
-  const rows = await loadLedgerRows(sb, from.toISOString());
+  const everything = await loadLedgerRows(sb, from.toISOString());
+  // Stage 57: stock calls have their own block below; the crypto figures stay exactly as before.
+  const rows = everything.filter((r) => r.kind !== "stock");
+  const stockRows = everything.filter((r) => r.kind === "stock");
   const del = rows.filter((r) => r.delivered), nd = rows.filter((r) => !r.delivered);
   const delivered = statsOf(del), notDelivered = statsOf(nd), combined = statsOf(rows);
   const confirmedNotDelivered = nd.filter((r) => r.kind === "confirmed").length;
@@ -94,6 +99,10 @@ export async function buildRecap(sb: SupabaseClient, days = 7): Promise<Recap> {
     "",
     `Combined (secondary): ${combined.signals} signals | ${combined.decided} decided | win rate ${pct(combined.winRate)} | ${sgn(combined.totalR)}R`,
   ];
+  if (stockRows.length) {
+    const sd = stockRows.filter((r) => r.delivered);
+    lines.push("", ...block("STOCK AND COMMODITY CALLS (delivered, Binance futures)", statsOf(sd)), ...splitLines(sd).map((l) => `  ${l}`), `  Found but sent to nobody (stock calls are off for everyone who could get them): ${stockRows.length - sd.length}`);
+  }
   if (legacy) lines.push(`Before the ledger: ${legacy} follow-up rows with no per-member delivery record. Not counted above.`);
   lines.push(
     "",
@@ -103,7 +112,7 @@ export async function buildRecap(sb: SupabaseClient, days = 7): Promise<Recap> {
   );
 
   return {
-    from: from.toISOString(), to: to.toISOString(), total: rows.length,
+    from: from.toISOString(), to: to.toISOString(), total: everything.length,
     delivered, notDelivered, combined, confirmedNotDelivered, legacy: legacy ?? 0,
     lines, messages: recapMessages(lines), plain: lines.join("\n"),
   };

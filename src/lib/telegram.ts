@@ -148,6 +148,7 @@ export const COMMANDS = [
   { command: "trades", description: "Confirmed trades you can place on your exchange" },
   { command: "recap", description: "This week's signals, graded" },
   { command: "specalerts", description: "Speculative alerts: on or off, presets, your limits, coins, time zone" },
+  { command: "stocks", description: "Stock and commodity calls (Binance futures): on or off, live calls" },
   { command: "whatsnew", description: "What changed in the latest AsheSignal update" },
   { command: "watching", description: "Setups that are close but not confirmed" },
   { command: "spec", description: "Speculative opportunities (high risk)" },

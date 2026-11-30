@@ -34,6 +34,8 @@ jobs:
         run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/screen?secret=${{ secrets.CRON_SECRET }}" || true
       - name: Deliver queued signals (every recipient decision logged; resumes on the next tick)
         run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/deliver?secret=${{ secrets.CRON_SECRET }}" || true
+      - name: Stock calls (Binance stock, ETF, gold and oil futures; one batch per tick, sends and follows up)
+        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/stocks?secret=${{ secrets.CRON_SECRET }}" || true
       - name: Grade finished signals from candles (each outcome written once)
         run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/settle?secret=${{ secrets.CRON_SECRET }}" || true
       - name: Announce the latest update once (inbox and Telegram; does nothing after it is done)

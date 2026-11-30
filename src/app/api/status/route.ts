@@ -5,6 +5,7 @@ import { isAdminEmail } from "@/lib/engine-config";
 import { aiProvider } from "@/lib/ai/claude";
 import { getGlobal } from "@/lib/providers/coingecko";
 import { cgHealth } from "@/lib/providers/cg-cache";
+import { stockHealth } from "@/lib/stocks/data";
 import { getFearGreed } from "@/lib/providers/feargreed";
 import { getOhlcv } from "@/lib/market/ohlcv";
 import { safe } from "@/lib/fetch";
@@ -75,6 +76,14 @@ export async function GET(req: NextRequest) {
     : cg.r.ok ? `Answered in ${cg.ms} ms${cgh?.listAgeMin != null ? ` (shared coin list ${cgh.listAgeMin} min old)` : ""}.` : `Not answering: ${(cg.r as { error: string }).error}` });
   if (cgh) checks.push({ id: "coingecko-budget", label: "CoinGecko monthly budget", level: cgh.mode === "normal" ? "ok" : cgh.mode === "saver" ? "info" : "warn",
     detail: `${cgh.usedThisMonth.toLocaleString("en-US")} of ${cgh.budget.toLocaleString("en-US")} calls used this month (CoinGecko's limit is 10,000, refilled on the 1st). ${cgh.mode === "normal" ? "On pace." : cgh.mode === "saver" ? "Ahead of pace: refreshing 3 times less often." : cgh.mode === "reserve" ? "90% used: only the screener's coin list still calls CoinGecko." : "Budget used: saved data only until the 1st."}` });
+  // Stage 57: stock calls (Binance stock, ETF, commodity and currency futures).
+  const sh = await stockHealth().catch(() => null);
+  if (sh) {
+    const age = sh.at ? Math.round((Date.now() - sh.at) / 60_000) : null;
+    const src = sh.source === "binance" ? "Binance futures (the exact contracts)" : sh.source === "yahoo" ? "the real markets behind the contracts (Yahoo Finance; Binance blocks US servers)" : "no source answered";
+    checks.push({ id: "stocks", label: "Stock calls (stocks, ETFs, gold, oil)", level: age == null ? "warn" : age > 60 ? "down" : sh.ok === 0 && sh.failed > 0 ? "down" : sh.failed > sh.ok ? "warn" : "ok", at: sh.at ? new Date(sh.at).toISOString() : null,
+      detail: age == null ? "Not run yet. Run supabase/stage57.sql and check the \"Stock calls\" step in GitHub Actions." : `Last scan ${ago(age)}: ${sh.ok} contract${sh.ok === 1 ? "" : "s"} read from ${src}${sh.failed ? `, ${sh.failed} failed${sh.lastError ? ` (${sh.lastError.slice(0, 120)})` : ""}` : ""}. Contract list: ${sh.listSource === "binance" ? "live from Binance" : "built in"}.` });
+  }
   checks.push({ id: "exchange", label: "Exchange candles (the engine's input)", level: ex.r.ok ? "ok" : "down", detail: ex.r.ok ? `BTC 1h candles from ${(ex.r as { data: { source?: string } }).data.source ?? "exchange"} in ${ex.ms} ms.` : `Not answering: ${(ex.r as { error: string }).error}. No new signals can be produced until this recovers.` });
   checks.push({ id: "feargreed", label: "Fear & Greed index", level: fg.r.ok ? "ok" : "warn", detail: fg.r.ok ? `Answered in ${fg.ms} ms.` : `Not answering: ${(fg.r as { error: string }).error}` });
   const worst: Level = checks.some((c) => c.level === "down") ? "down" : checks.some((c) => c.level === "warn") ? "warn" : "ok";

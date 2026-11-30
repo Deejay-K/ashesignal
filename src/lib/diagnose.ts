@@ -9,7 +9,7 @@ const mask = (s: string) => s.replace(/\b\d{6,}\b/g, "[chat]");
 /** Which database updates are applied, by probing one table or column from each. */
 export async function schemaStatus(sb: SupabaseClient): Promise<Record<string, boolean>> {
   const probe = async (table: string, cols: string) => !(await sb.from(table).select(cols).limit(1)).error;
-  const [s49, s52a, s52b, s52c, s52d, s54a, s54b, s54c, s55] = await Promise.all([
+  const [s49, s52a, s52b, s52c, s52d, s54a, s54b, s54c, s55, s57a, s57b] = await Promise.all([
     probe("telegram_users", "sig_filters"),
     probe("signals", "id, broadcast_at, processed_at"),
     probe("signal_deliveries", "id, status, reason"),
@@ -19,8 +19,10 @@ export async function schemaStatus(sb: SupabaseClient): Promise<Record<string, b
     probe("signal_claims", "signal_id"),
     probe("telegram_users", "utc_offset, spec_watchlist, spec_custom"),
     probe("telegram_chats", "spec_preset"),
+    probe("stock_metrics", "asset_key"),
+    probe("telegram_users", "stock_alerts"),
   ]);
-  return { "stage49 (signal filters)": s49, "stage52 (signal ledger)": s52a && s52b && s52c && s52d, "stage54 (follow-up log, send guard, member settings)": s54a && s54b && s54c, "stage55 (group speculative alerts, optional)": s55 };
+  return { "stage49 (signal filters)": s49, "stage52 (signal ledger)": s52a && s52b && s52c && s52d, "stage54 (follow-up log, send guard, member settings)": s54a && s54b && s54c, "stage55 (group speculative alerts, optional)": s55, "stage57 (stock calls)": s57a && s57b };
 }
 
 async function count(q: PromiseLike<{ count: number | null; error: unknown }>): Promise<number | null> {
@@ -60,12 +62,17 @@ export async function diagnose(sb: SupabaseClient, now = Date.now()) {
   else good.push("Database updates 52 to 54 are applied.");
   const ledger = schema["stage52 (signal ledger)"];
 
+  if (!schema["stage57 (stock calls)"]) problems.push("stage57.sql is not applied, so stock calls are off: the \"Stock calls\" step in GitHub Actions fails until it is. Run supabase/stage57.sql in the Supabase SQL editor.");
+
   // 3. Who receives signals.
   const users = await count(sb.from("telegram_users").select("tg_user_id", { count: "exact", head: true }).eq("broadcast", true));
   const groups = await count(sb.from("telegram_chats").select("chat_id", { count: "exact", head: true }).eq("broadcast", true));
   const specUsers = ledger ? await count(sb.from("telegram_users").select("tg_user_id", { count: "exact", head: true }).eq("broadcast", true).neq("spec_preset", "off")) : null;
   const specGroups = schema["stage55 (group speculative alerts, optional)"] ? await count(sb.from("telegram_chats").select("chat_id", { count: "exact", head: true }).eq("broadcast", true).neq("spec_preset", "off")) : null;
-  const recipients = { membersWithSignalsOn: users, groupsWithSignalsOn: groups, speculativeMembers: specUsers, speculativeGroups: specGroups };
+  const s57 = schema["stage57 (stock calls)"];
+  const stockUsers = s57 ? await count(sb.from("telegram_users").select("tg_user_id", { count: "exact", head: true }).eq("broadcast", true).eq("stock_alerts", true)) : null;
+  const stockGroups = s57 ? await count(sb.from("telegram_chats").select("chat_id", { count: "exact", head: true }).eq("broadcast", true).eq("stock_alerts", true)) : null;
+  const recipients = { membersWithSignalsOn: users, groupsWithSignalsOn: groups, speculativeMembers: specUsers, speculativeGroups: specGroups, stockCallMembers: stockUsers, stockCallGroups: stockGroups };
   if (users == null || groups == null) problems.push("Could not read the Telegram member or group lists from the database.");
   else {
     if (groups === 0) problems.push("No group chat has signals switched on. In the group, send /signals on (or press Turn on on the signals screen).");
@@ -110,6 +117,14 @@ export async function diagnose(sb: SupabaseClient, now = Date.now()) {
       const gs = await count(sb.from("signal_deliveries").select("id", { count: "exact", head: true }).eq("status", "sent").gte("created_at", since).in("recipient", groupIds.map((g: { chat_id: string | number }) => String(g.chat_id))));
       last24.sentToGroups = gs;
       if (gs === 0) problems.push("Confirmed Trades went out in 24 h, but none to a group chat. Check the group's filters (/signals in the group), that the bot is still a member and allowed to post; topReasons shows why each one was held back.");
+    }
+    if (s57) {
+      const [stQ, stSent] = await Promise.all([
+        count(sb.from("signals").select("id", { count: "exact", head: true }).eq("kind", "stock").gte("created_at", since)),
+        count(sb.from("signals").select("id", { count: "exact", head: true }).eq("kind", "stock").gte("created_at", since).not("broadcast_at", "is", null)),
+      ]);
+      Object.assign(last24, { stockCalls: stQ, stockCallsSent: stSent });
+      if ((stQ ?? 0) > 0 && !stockUsers && !stockGroups) good.push(`${stQ} stock calls were found in 24 h; nobody has stock calls switched on yet (/stocks, then Turn on).`);
     }
     const { data: iss } = await sb.from("signal_issues").select("created_at, stage, reason").gte("created_at", since).order("created_at", { ascending: false }).limit(10);
     recentIssues = (iss ?? []).map((i: { created_at: string; stage: string; reason: string }) => `${i.created_at.slice(0, 16)} ${i.stage}: ${mask(i.reason)}`);

@@ -6,6 +6,18 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "57",
+    date: "2026-11-30",
+    title: "Stock calls: stocks, ETFs, gold and oil",
+    items: [
+      "New Stocks section: calls on the stocks, ETFs, commodities and currencies Binance lists as futures (Binance Futures, TradFi tab), such as Tesla, NVIDIA, the S&P 500, gold, silver and oil. On the website under Trade, then Stocks & commodities.",
+      "Same strict rules as Confirmed Trades, plus one more: new calls only while the real market is open, and none on a Friday afternoon, so a weekend gap cannot jump a fresh trade's stop.",
+      "When crypto is choppy, the site and the bot say so and point you to the stock calls, where the cleaner setups usually are.",
+      "In Telegram, stock calls are off by default. Send /stocks (or Alerts & list, then Stock calls) and tap Turn on. Groups can turn them on for the whole group the same way.",
+      "Every stock call gets the same follow-ups (entry zone, TP1 to TP3, stop, cancelled), is graded in the weekly recap in its own block, and never mixes into the crypto track record.",
+    ],
+  },
+  {
     version: "55",
     date: "2026-11-24",
     title: "Signal delivery repaired",
