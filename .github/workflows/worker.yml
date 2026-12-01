@@ -1,5 +1,9 @@
-# Free 5-minute worker: GitHub Actions pings the cron endpoints on the deployed app.
-# Set two repository secrets: APP_URL (https://ashesignal-one.vercel.app) and CRON_SECRET (same value as in Vercel).
+# Stage 58 - the 5-minute worker runs HERE, on GitHub's machine (free and unlimited for a public repo).
+# It no longer calls the Vercel app, so the jobs cost Vercel nothing; Vercel only serves the website and the bot's
+# buttons. cron-job.org keeps starting this workflow every 5 minutes (GitHub's own schedule below is a backup).
+#
+# Needs repository secrets (GitHub: Settings, Secrets and variables, Actions). Copy each value from Vercel
+# (Project, Settings, Environment Variables); the names must match exactly. Required ones first, see docs/SETUP.md 60.
 name: AsheSignal worker
 on:
   schedule:
@@ -12,45 +16,44 @@ concurrency:
 jobs:
   tick:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NODE_ENV: production
+      # Required
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      CRON_SECRET: ${{ secrets.CRON_SECRET }}
+      NEXT_PUBLIC_SITE_URL: ${{ secrets.APP_URL }}
+      # Optional: the same features stay off without them, exactly as on Vercel
+      COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+      COINGECKO_PRO_API_KEY: ${{ secrets.COINGECKO_PRO_API_KEY }}
+      CG_MONTHLY_BUDGET: ${{ secrets.CG_MONTHLY_BUDGET }}
+      AI_API_KEY: ${{ secrets.AI_API_KEY }}
+      AI_BASE_URL: ${{ secrets.AI_BASE_URL }}
+      AI_MODEL: ${{ secrets.AI_MODEL }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+      ALERT_EMAIL_FROM: ${{ secrets.ALERT_EMAIL_FROM }}
+      VAPID_PUBLIC_KEY: ${{ secrets.VAPID_PUBLIC_KEY }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ secrets.VAPID_SUBJECT }}
+      HELIUS_API_KEY: ${{ secrets.HELIUS_API_KEY }}
+      ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
+      EXCHANGE_KEY_SECRET: ${{ secrets.EXCHANGE_KEY_SECRET }}
+      ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
+      STOCK_EXTRA_SYMBOLS: ${{ secrets.STOCK_EXTRA_SYMBOLS }}
+      BINANCE_FAPI_BASE: ${{ secrets.BINANCE_FAPI_BASE }}
     steps:
-      - name: Resolve setups & signals
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/resolve?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Evaluate alerts
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/alerts?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Log engine signals (one batch of coins per tick, rotates automatically)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/signals?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Telegram follow-ups on broadcast Confirmed trades (zone, TP1, TP2, SL, lost)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/followups?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Portfolio snapshots (skips users snapshotted <20h ago)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/snapshot?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: AI market briefing (hourly)
-        if: ${{ github.event_name == 'workflow_dispatch' || endsWith(github.run_id, '3') }}
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/briefing?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: DEX liquidity snapshot
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/liquidity?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Whale scan (one batch of tokens per tick, rotates)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/whales?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Screener metrics (10 coins per tick, rotates)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/screen?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Deliver queued signals (every recipient decision logged; resumes on the next tick)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/deliver?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Stock calls (Binance stock, ETF, gold and oil futures; one batch per tick, sends and follows up)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/stocks?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Grade finished signals from candles (each outcome written once)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/settle?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Announce the latest update once (inbox and Telegram; does nothing after it is done)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/announce?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Speculative opportunities (stalest candidates first, 45 s budget)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/spec?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Spot investment picks (stalest coins first, 45 s budget)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/spot?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Morning plan (hourly check, sends at each user's plan hour)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/plan?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Daily digest (hourly check, sends at each user's hour)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/digest?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Engine lab (rule variants backtest, 45 s budget)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/lab?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Weekly review (Sundays, at each user's digest hour)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/review?secret=${{ secrets.CRON_SECRET }}" || true
-      - name: Weekly public recap (Sunday evening UTC, once per week)
-        run: curl -sS -w "\nHTTP %{http_code}\n" -m 60 "${{ secrets.APP_URL }}/api/cron/recap?secret=${{ secrets.CRON_SECRET }}" || true
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Build the worker
+        run: npm run worker:build
+      - name: Run every job (screener, stock calls, delivery, follow-ups, grading, digests...)
+        run: npm run worker

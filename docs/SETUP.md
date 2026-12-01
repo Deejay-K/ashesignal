@@ -695,3 +695,20 @@ What was wrong and what changed:
 - **Website.** `/stocks` (Trade, then Stocks & commodities): Stocks & ETFs and Commodities & FX tabs, 1h, 4h and 1d, Calls, Watching or All, search, each card with levels, market hours, a chart, a Binance link and the trade guide.
 - **Diagnosis.** `/api/cron/diagnose` reports whether `stage57.sql` is applied, how many members and groups have stock calls on, and stock calls found and sent in 24 h.
 - **Availability.** Binance's stock futures are not available in every country. The site and the bot say so next to the calls.
+
+## 60. Stage 58 - the worker runs on GitHub, not on Vercel
+
+**Why:** Vercel's free Hobby plan includes 4 hours of "Fluid Active CPU" per 30 days. The old worker made Vercel run about 20 jobs every 5 minutes (the screener, the stock scan, grading, backtests...), which used it up and paused the account. Now `.github/workflows/worker.yml` builds `scripts/worker.ts` and runs the same job code on GitHub's machine (free and unlimited for a public repo). It talks to Supabase and Telegram directly; it never calls the Vercel app. Vercel only serves the website, the share card and chart images, and the bot's buttons. `vercel.json` has no cron jobs any more.
+
+**Setup (once):** in GitHub, open the repo, Settings, Secrets and variables, Actions, New repository secret. Copy each value from Vercel (Project, Settings, Environment Variables). The names must match exactly.
+- Required: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`. `CRON_SECRET` and `APP_URL` are already there from before.
+- Optional (add the ones you have in Vercel; a feature stays off without its key, exactly as before): `COINGECKO_API_KEY`, `COINGECKO_PRO_API_KEY`, `CG_MONTHLY_BUDGET`, `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `ANTHROPIC_API_KEY`, `RESEND_API_KEY`, `ALERT_EMAIL_FROM`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `HELIUS_API_KEY`, `ALCHEMY_API_KEY`, `EXCHANGE_KEY_SECRET` (must be the same value as in Vercel, or saved exchange keys cannot be read), `ADMIN_EMAILS`, `STOCK_EXTRA_SYMBOLS`, `BINANCE_FAPI_BASE`.
+- GitHub keeps secrets hidden even in a public repo; they never appear in the logs.
+
+**cron-job.org** keeps starting the workflow every 5 minutes exactly as before (nothing to change).
+
+**Reading a run:** Actions, AsheSignal worker, a run, step "Run every job": each job is a folding group with its HTTP code and answer, and a summary table at the end (ok or FAIL per job, and seconds). Jobs that only need to run hourly (AI briefing) or daily (watchdog) remember their last run in `api_cache` and say "skip" in between.
+
+**While Vercel is paused:** the worker still runs on GitHub, so Confirmed Trades, stock calls, follow-ups, grading, the recap and digests keep going out on Telegram. The share card and chart images come from the website, so messages go out as text until Vercel is back. The bot's buttons and commands (the webhook) and the website stay down until Vercel is unpaused.
+
+**Run one job by hand:** Actions, AsheSignal worker, Run workflow runs everything. Locally: `npm run worker:build`, then `node .worker/worker.cjs screen deliver` with the same environment variables set.
