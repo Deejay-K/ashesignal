@@ -46,12 +46,13 @@ jobs:
       STOCK_EXTRA_SYMBOLS: ${{ secrets.STOCK_EXTRA_SYMBOLS }}
       BINANCE_FAPI_BASE: ${{ secrets.BINANCE_FAPI_BASE }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
       - name: Install
+        # --include=dev: NODE_ENV=production (set above for the jobs) would otherwise skip esbuild, a dev tool.
         run: npm ci --include=dev --no-audit --no-fund
       - name: Build the worker
         run: npm run worker:build
