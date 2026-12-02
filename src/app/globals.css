@@ -406,3 +406,16 @@ table tbody tr:hover td { background: rgba(159,176,192,.06); }
 .rt-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
 @media (prefers-reduced-motion: reduce) { .rt-track { animation: none; } .rt-window { overflow-x: auto; scrollbar-width: none; } .rt-item[aria-hidden="true"] { display: none; } }
 @media print { .results-ticker { display: none; } }
+
+/* Stage 59: quick links under the header (Confirmed Trades, Stocks, plan, track record, journal) */
+.quick-calls { border-bottom: 1px solid var(--border); }
+.quick-calls-inner { max-width: 80rem; margin: 0 auto; display: flex; gap: 6px; padding: 6px 12px; overflow-x: auto; scrollbar-width: none; }
+.quick-calls-inner::-webkit-scrollbar { display: none; }
+.quick-chip { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 500; color: var(--fg-2); border: 1px solid var(--border); background: transparent; transition: border-color .15s, color .15s, background .15s; }
+.quick-chip:hover { color: var(--fg); border-color: var(--mint); }
+.quick-chip-active { color: var(--mint); border-color: var(--mint); background: var(--mint-dim); }
+/* "Advanced" pages tucked away in the menus */
+.nav-adv > summary { list-style: none; cursor: pointer; }
+.nav-adv > summary::-webkit-details-marker { display: none; }
+.nav-adv > summary::after { content: " ▸"; }
+.nav-adv[open] > summary::after { content: " ▾"; }

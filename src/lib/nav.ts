@@ -6,15 +6,19 @@ export interface NavGroup { id: string; label: string; icon: string; href: strin
 
 // Stage 45: same five hubs, but each hub's pages are grouped under plain sub-headings so nobody faces a flat list
 // of eight or ten links. Ids stay the same (the bottom bar and saved links depend on them).
+/** Menu sub-heading whose pages start folded (Engine performance, Simulator, Lab, Status). */
+export const ADVANCED = "Advanced";
+
 export const NAV_GROUPS: NavGroup[] = [
   { id: "home", label: "Home", icon: "⌂", href: "/", items: [] },
   {
     id: "trade", label: "Trade", icon: "◆", href: "/opportunities",
     items: [
-      { section: "Signals", href: "/plan", label: "Today's plan", hint: "What to do today, in order" },
-      { section: "Signals", href: "/opportunities", label: "Trading Discovery", hint: "Confirmed, Watching, Speculative, Spot" },
-      { section: "Signals", href: "/movers", label: "Market movers", hint: "Gainers, losers, volume, new confirmations" },
-      { section: "Stocks", href: "/stocks", label: "Stocks & commodities", hint: "Binance stock, ETF, gold and oil futures calls" },
+      // Stage 59: the calls first (crypto, then stocks), then the plan; research tools below.
+      { section: "Calls", href: "/opportunities", label: "Trading Discovery", hint: "Confirmed Trades, Watching, Speculative, Spot" },
+      { section: "Calls", href: "/stocks", label: "Stocks & commodities", hint: "Binance stock, ETF, gold and oil futures calls" },
+      { section: "Calls", href: "/plan", label: "Today's plan", hint: "What to do today, in order" },
+      { section: "Research", href: "/movers", label: "Market movers", hint: "Gainers, losers, volume, new confirmations" },
       { section: "Research", href: "/screener", label: "Screener", hint: "Top 100 by any metric" },
       { section: "Research", href: "/scanner", label: "Scanner", hint: "Check any token or contract address" },
       { section: "Research", href: "/discover", label: "Discover", hint: "Trending coins and new pools" },
@@ -38,6 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: "tools", label: "More", icon: "⚙", href: "/risk",
     items: [
+      { section: "Results", href: "/track-record", label: "Track record", hint: "Every signal, graded, losers included" },
       { section: "Tools", href: "/risk", label: "Position size", hint: "How much to buy for the risk you accept" },
       { section: "Tools", href: "/guide", label: "Trade guide", hint: "Place it on your exchange, step by step" },
       { section: "Tools", href: "/dca", label: "DCA planner", hint: "Spread a spot buy across the zone" },
@@ -45,11 +50,11 @@ export const NAV_GROUPS: NavGroup[] = [
       { section: "Learn", href: "/learn", label: "Academy", hint: "Short lessons with quizzes" },
       { section: "Learn", href: "/glossary", label: "Glossary", hint: "Every label explained" },
       { section: "Learn", href: "/welcome", label: "Guided setup", hint: "Exchange, risk, notifications, Telegram" },
-      { section: "Results", href: "/track-record", label: "Track record", hint: "Every signal, graded, losers included" },
-      { section: "Results", href: "/performance", label: "Engine performance", hint: "Signal hit rates" },
-      { section: "Results", href: "/simulator", label: "Strategy simulator", hint: "What taking every signal would have done" },
-      { section: "Results", href: "/lab", label: "Engine Lab", hint: "Rule variants, backtests" },
-      { section: "Results", href: "/status", label: "System status", hint: "Is the worker running? (owner)" },
+      // Stage 59: rarely used pages, folded away under "Advanced" in the menus (still one tap to open).
+      { section: ADVANCED, href: "/performance", label: "Engine performance", hint: "Signal hit rates" },
+      { section: ADVANCED, href: "/simulator", label: "Strategy simulator", hint: "What taking every signal would have done" },
+      { section: ADVANCED, href: "/lab", label: "Engine Lab", hint: "Rule variants, backtests" },
+      { section: ADVANCED, href: "/status", label: "System status", hint: "Is the worker running? (owner)" },
     ],
   },
 ];

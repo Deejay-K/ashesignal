@@ -14,6 +14,7 @@ import { livePrices } from "./market/live-price";
 import { selectAll, selectIn } from "./db-pages";
 import { fmtUsd } from "./format";
 import { stockText, stockKeyboard, stockMedia } from "./stocks/telegram";
+import { liveRecordFor } from "./signal-record";
 import type { StockSignal } from "./stocks/screen";
 
 export const QUEUE_HOURS = 6;
@@ -225,6 +226,9 @@ export async function deliverQueued(sb: SupabaseClient, budgetMs = 40_000): Prom
     if (Date.now() > deadline) { rep.left++; continue; }
     const p = sig.payload as ConfirmedSignal;
     const isStock = sig.kind === "stock";
+    // Stage 59: how this coin's earlier calls in the same direction went (live, from the ledger). Read once per call,
+    // only in memory: the stored call never changes.
+    if ((sig.kind === "confirmed" || isStock) && p.live === undefined) p.live = await liveRecordFor(sb, sig).catch(() => null);
     const listed = isStock ? (["binance"] as VenueId[]) : listingsUnknown ? ([...VENUE_IDS] as VenueId[]) : venuesFor(sig.symbol, listings, null);
     const { data: done, error: dErr } = await sb.from("signal_deliveries").select("recipient").eq("signal_id", sig.id);
     if (dErr) { await issue(sb, sig.id, "send", `could not read earlier decisions: ${dErr.message}`); rep.issues++; rep.left++; continue; }

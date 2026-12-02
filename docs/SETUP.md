@@ -712,3 +712,9 @@ What was wrong and what changed:
 **While Vercel is paused:** the worker still runs on GitHub, so Confirmed Trades, stock calls, follow-ups, grading, the recap and digests keep going out on Telegram. The share card and chart images come from the website, so messages go out as text until Vercel is back. The bot's buttons and commands (the webhook) and the website stay down until Vercel is unpaused.
 
 **Run one job by hand:** Actions, AsheSignal worker, Run workflow runs everything. Locally: `npm run worker:build`, then `node .worker/worker.cjs screen deliver` with the same environment variables set.
+
+## 61. Stage 59 - past win rate on calls, simpler menus
+
+- **Win rate on calls.** Every Confirmed Trade and stock call in Telegram has a line "📊 Win rate, COIN SIDE" between the "Same bet" warning and the copy block. Part one is the engine's walk-forward backtest on that exact chart, counted for that direction only (`backtest().bySide`, stored in `signals.payload.record` when the call is made, so it never changes later). Under 5 past trades it says "too few to grade". Part two is this app's own earlier calls on that coin in that direction, graded in the ledger (`signal_outcomes`): won (TP1 or better), stopped, expired. It is read once per call at send time (`src/lib/signal-record.ts`), never written back. Website coin cards also split the engine record into longs and shorts.
+- **Navigation.** A row of quick links under the menu on every page (Confirmed Trades, Stocks, Today's plan, Track record, My journal; `src/components/QuickCalls.tsx`, plain links, no data loaded). The Trade menu starts with the calls; Track record leads the More menu; Engine performance, Strategy simulator, Engine Lab and System status are folded under "Advanced" (open automatically when you are on one of them). No page was removed.
+- No database update.

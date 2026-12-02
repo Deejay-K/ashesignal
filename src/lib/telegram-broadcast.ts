@@ -2,6 +2,7 @@
 // full copy-trade text, sent to every Telegram user and group that has signals on. Filtered per user by
 // their exchange (spot-only exchanges never receive SHORTs). Nothing here places orders.
 
+import { recordLine, type SignalRecord, type LiveRecord } from "./signal-record";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { TELEGRAM_ENABLED, tgSend, tgCardImages, fetchImage, esc, type Keyboard } from "./telegram";
 import { venueListings, venuesFor, tradeLink, VENUE_META, VENUE_IDS, isVenueId, type VenueId } from "./venues";
@@ -13,7 +14,7 @@ import type { Setup } from "./ta/analysis";
 const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
 const link = (path: string) => (SITE() ? `${SITE()}${path}` : undefined);
 
-export interface ConfirmedSignal { coingeckoId: string; symbol: string; name: string; timeframe: string; price: number; setup: Setup; qualifies: string[] }
+export interface ConfirmedSignal { coingeckoId: string; symbol: string; name: string; timeframe: string; price: number; setup: Setup; qualifies: string[]; /** Stage 59: past win rate (engine backtest, stored with the call; live calls, added at send time). */ record?: SignalRecord | null; live?: LiveRecord | null }
 
 /** Plain-text block a trader pastes anywhere (same vocabulary as the website's Copy Trade Setup). */
 export function signalCopyText(sig: ConfirmedSignal, venue: VenueId, listed: VenueId[]): string {
@@ -55,9 +56,11 @@ export function caption(sig: ConfirmedSignal, venue: VenueId, listed: VenueId[],
   const why = sig.qualifies[0] ? `\n${esc(sig.qualifies[0])}` : "";
   const pre = `\n<pre>${esc(signalCopyText(sig, venue, listed))}</pre>`;
   const bet = same.length ? `\n⚠️ <b>Same bet as ${esc(same.join(", "))}</b> (${s.side === "LONG" ? "long" : "short"}, still open). These coins move together: split your 1% risk between them, do not stack it.` : "";
+  const rec = recordLine(sig.symbol, s.side, sig.record, sig.live);
   const foot = `\nLong-press the block to copy. Manual trading only. Not financial advice.`;
-  let out = head + why + bet + pre + foot;
-  if (out.length > 1000) out = head + bet + pre + foot; // Telegram caption limit is 1024
+  let out = head + why + bet + rec + pre + foot;
+  if (out.length > 1000) out = head + bet + rec + pre + foot; // Telegram caption limit is 1024
+  if (out.length > 1000) out = head + rec + pre + foot;
   if (out.length > 1000) out = head + pre + foot;
   return out;
 }

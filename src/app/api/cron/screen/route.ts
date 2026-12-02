@@ -56,7 +56,7 @@ export async function GET(req: Request) {
   // Stage 52: every new signal is queued in the signals ledger; the deliver worker sends it and logs each decision.
   const queue: Record<string, unknown>[] = [];
   const hourBucket = new Date().toISOString().slice(0, 13);
-  const queued = (c: { id: string; symbol: string; name: string; volume24hUsd?: number | null }, tf: Timeframe, a: { setup: Setup; price: number }, kind: "confirmed" | "speculative", qualifies: string[], rank: number | null, htfAligned: boolean | null) => queueRow({ c, tf, setup: a.setup, price: a.price, kind, qualifies, rank, htfAligned, hourBucket });
+  const queued = (c: { id: string; symbol: string; name: string; volume24hUsd?: number | null }, tf: Timeframe, a: { setup: Setup; price: number }, kind: "confirmed" | "speculative", qualifies: string[], rank: number | null, htfAligned: boolean | null, record: EngineRecord | null = null) => queueRow({ c, tf, setup: a.setup, price: a.price, kind, qualifies, rank, htfAligned, hourBucket, record });
   await Promise.all(slice.map(async (c) => {
     const ks = await Promise.all(TFS.map((tf) => safe(getOhlcv({ symbol: c.symbol, coingeckoId: c.id }, tf, SCREEN_CANDLES))));
     const analyses = ks.map((k, i) => (k.ok && k.data.quality === "verified" && k.data.candles.length ? analyzeTimeframe(TFS[i], k.data.candles) : null));
@@ -92,7 +92,7 @@ export async function GET(req: Request) {
       const htfAligned = a.setup && htf ? !(a.setup.side === "LONG" ? htf.trend.direction === "down" || htf.score <= -15 : htf.trend.direction === "up" || htf.score >= 15) : null;
       if (changed && category === "confirmed" && a.setup) {
         promoted.push({ coingeckoId: c.id, symbol: c.symbol, name: c.name, timeframe: TFS[i], price: a.price, setup: a.setup, qualifies: strict.qualifies });
-        queue.push(queued(c, TFS[i], { setup: a.setup, price: a.price }, "confirmed", strict.qualifies, rank, htfAligned));
+        queue.push(queued(c, TFS[i], { setup: a.setup, price: a.price }, "confirmed", strict.qualifies, rank, htfAligned, record));
       }
       // Speculative setups are logged too (not sent unless a member switched speculative alerts on), so the recap can grade them.
       if (a.setup?.kind === "speculative" && before?.setup_kind !== "speculative") queue.push(queued(c, TFS[i], { setup: a.setup, price: a.price }, "speculative", strict.qualifies, rank, htfAligned));

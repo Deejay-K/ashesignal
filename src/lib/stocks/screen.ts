@@ -14,6 +14,7 @@ import { engineRecord } from "@/lib/ta/backtest";
 import { holdCheck, SCREEN_CANDLES, type FrozenSetup, type HoldResult } from "@/lib/market/signal-state";
 import { sma } from "@/lib/ta/indicators";
 import type { Candle } from "@/lib/types";
+import { recordFrom, type SignalRecord, type LiveRecord } from "@/lib/signal-record";
 import { assetKey, sessionOf, signalId, tabOf, type Instrument, type Session } from "./instruments";
 import { stockCandles, stockInstruments, saveStockHealth, type StockCandles, type StockTf } from "./data";
 
@@ -28,6 +29,8 @@ export interface StockSignal {
   source: string; session: string;
   /** Crypto was choppy when this call was made: the message says stocks are where the setups are. */
   cryptoChoppy: boolean; cryptoHeadline: string | null;
+  /** Stage 59: past win rate (engine backtest on this chart; live calls added at send time). */
+  record?: SignalRecord | null; live?: LiveRecord | null;
 }
 
 /** The ledger row for a new stock call. One per contract, timeframe, side and levels per hour (a retried scan never repeats it). */
@@ -134,7 +137,7 @@ export async function screenStocks(sb: SupabaseClient, o: { batch?: number | nul
       const changed = (before?.category ?? "none") !== d.category;
       const htfAligned = a.setup && htf ? !(a.setup.side === "LONG" ? htf.trend.direction === "down" || htf.score <= -15 : htf.trend.direction === "up" || htf.score >= 15) : null;
       if (d.promote && a.setup) {
-        const p: StockSignal = { market: "stock", binance: inst.binance, ticker: inst.ticker, name: inst.name, cls: inst.cls, venueMarket: inst.market, timeframe: tf, price: a.price, setup: a.setup, qualifies: d.qualifies, source: k.source, session: session.label, cryptoChoppy: choppy, cryptoHeadline: choppy ? o.cryptoRegime?.headline ?? null : null };
+        const p: StockSignal = { market: "stock", binance: inst.binance, ticker: inst.ticker, name: inst.name, cls: inst.cls, venueMarket: inst.market, timeframe: tf, price: a.price, setup: a.setup, qualifies: d.qualifies, source: k.source, session: session.label, cryptoChoppy: choppy, cryptoHeadline: choppy ? o.cryptoRegime?.headline ?? null : null, record: recordFrom(record, a.setup.side, tf) };
         queue.push(stockQueueRow(p, { htfAligned, hourBucket }));
         promoted.push(`${inst.ticker} ${a.setup.side} ${tf}`);
       }

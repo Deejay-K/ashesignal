@@ -10,7 +10,7 @@ import ThemePicker from "./ThemePicker";
 import VenuePicker from "./VenuePicker";
 import SubNav from "./SubNav";
 
-import { NAV_GROUPS, NAV_ALL, groupFor, sectionsOf } from "@/lib/nav";
+import { NAV_GROUPS, NAV_ALL, groupFor, sectionsOf, ADVANCED } from "@/lib/nav";
 
 interface SearchRes {
   isAddress: boolean;
@@ -108,16 +108,21 @@ export default function Nav() {
                   onClick={(e) => { e.preventDefault(); cancelClose(); if (pinned === g.id) { setPinned(null); setMore(null); } else { setPinned(g.id); setMore(g.id); } }}>{g.label} <span className="nav-caret">▾</span></Link>
                 {more === g.id || pinned === g.id ? (
                   <div className="nav-menu-wrap"><div className="nav-menu" role="menu">
-                    {sectionsOf(g).map((sec) => (
-                      <div key={sec.title ?? "all"} className="nav-menu-section">
-                        {sec.title ? <div className="nav-menu-title">{sec.title}</div> : null}
-                        {sec.items.map((l) => (
-                          <Link key={l.href} href={l.href} role="menuitem" className={`nav-menu-item ${isActive(l.href) ? "nav-link-active" : ""}`}>
-                            <span>{l.label}</span>{l.hint ? <span className="nav-menu-hint">{l.hint}</span> : null}
-                          </Link>
-                        ))}
-                      </div>
-                    ))}
+                    {sectionsOf(g).map((sec) => {
+                      const links = sec.items.map((l) => (
+                        <Link key={l.href} href={l.href} role="menuitem" className={`nav-menu-item ${isActive(l.href) ? "nav-link-active" : ""}`}>
+                          <span>{l.label}</span>{l.hint ? <span className="nav-menu-hint">{l.hint}</span> : null}
+                        </Link>
+                      ));
+                      // Advanced pages start folded, unless you are on one of them.
+                      if (sec.title === ADVANCED) return <details key={sec.title} className="nav-menu-section nav-adv" open={sec.items.some((l) => isActive(l.href))}><summary className="nav-menu-title">{sec.title}</summary>{links}</details>;
+                      return (
+                        <div key={sec.title ?? "all"} className="nav-menu-section">
+                          {sec.title ? <div className="nav-menu-title">{sec.title}</div> : null}
+                          {links}
+                        </div>
+                      );
+                    })}
                   </div></div>
                 ) : null}
               </div>
@@ -191,12 +196,16 @@ export default function Nav() {
           {NAV_GROUPS.map((g) => (
             <div key={g.id} className="nav-sheet-group">
               <div className="nav-sheet-title">{g.icon} {g.label}</div>
-              {g.items.length ? sectionsOf(g).map((sec) => (
-                <div key={sec.title ?? "all"} className="nav-sheet-section">
-                  {sec.title ? <div className="nav-sheet-sub">{sec.title}</div> : null}
-                  {sec.items.map((l) => <Link key={l.href} href={l.href} className={`nav-sheet-item ${isActive(l.href) ? "nav-link-active" : ""}`}>{l.label}</Link>)}
-                </div>
-              )) : <Link href={g.href} className={`nav-sheet-item ${isActive(g.href) ? "nav-link-active" : ""}`}>{g.label}</Link>}
+              {g.items.length ? sectionsOf(g).map((sec) => {
+                const links = sec.items.map((l) => <Link key={l.href} href={l.href} className={`nav-sheet-item ${isActive(l.href) ? "nav-link-active" : ""}`}>{l.label}</Link>);
+                if (sec.title === ADVANCED) return <details key={sec.title} className="nav-sheet-section nav-adv" open={sec.items.some((l) => isActive(l.href))}><summary className="nav-sheet-sub">{sec.title}</summary>{links}</details>;
+                return (
+                  <div key={sec.title ?? "all"} className="nav-sheet-section">
+                    {sec.title ? <div className="nav-sheet-sub">{sec.title}</div> : null}
+                    {links}
+                  </div>
+                );
+              }) : <Link href={g.href} className={`nav-sheet-item ${isActive(g.href) ? "nav-link-active" : ""}`}>{g.label}</Link>}
             </div>
           ))}
           <div className="nav-sheet-group">

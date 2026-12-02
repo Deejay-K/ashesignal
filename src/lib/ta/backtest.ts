@@ -18,6 +18,8 @@ export interface BacktestResult {
   timeframe: Timeframe; candles: number; signals: number; filled: number; wins: number; losses: number; expired: number;
   winRate: number | null; avgR: number | null; expectancyR: number | null; profitFactor: number | null; maxDrawdownR: number;
   equity: { time: number; r: number }[]; trades: BacktestTrade[]; byKind: Record<string, { n: number; winRate: number | null; avgR: number | null }>;
+  /** Stage 59: the same stats split by direction (every filled trade, not only the last 60). */
+  bySide: Record<"LONG" | "SHORT", { n: number; winRate: number | null; avgR: number | null }>;
   note: string;
 }
 
@@ -88,7 +90,10 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
   const equity = filled.map((t) => { eq += t.r; peak = Math.max(peak, eq); dd = Math.max(dd, peak - eq); return { time: t.time, r: round2(eq) }; });
   const byKind: BacktestResult["byKind"] = {};
   for (const k of ["confirmed", "speculative"]) { const ts = filled.filter((t) => t.kind === k); byKind[k] = { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null }; }
+  const sideStats = (side: "LONG" | "SHORT") => { const ts = filled.filter((t) => t.side === side); return { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null }; };
+  const bySide = { LONG: sideStats("LONG"), SHORT: sideStats("SHORT") };
   return {
+    bySide,
     timeframe: tf, candles: candles.length, signals: trades.length, filled: filled.length, wins, losses, expired,
     winRate: filled.length ? Math.round((wins / filled.length) * 100) : null, avgR: filled.length ? round2(sumR / filled.length) : null,
     expectancyR: filled.length ? round2(sumR / filled.length) : null, profitFactor: grossLoss > 0 ? round2(grossWin / grossLoss) : grossWin > 0 ? 99 : null, maxDrawdownR: round2(dd),
@@ -111,9 +116,9 @@ function partialR(tp: number[], entry: number, risk: number, reached: number, cl
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
 /** Compact record of the engine on this chart for the category gates (last ~300 candles, walk-forward). */
-export function engineRecord(tf: Timeframe, candles: Candle[]): { n: number; winRate: number | null; expectancyR: number | null } | null {
+export function engineRecord(tf: Timeframe, candles: Candle[]): { n: number; winRate: number | null; expectancyR: number | null; sides: BacktestResult["bySide"] } | null {
   if (candles.length < 160) return null;
   const r = backtest(tf, candles, { step: 5, minHistory: 120, maxHold: 40 });
   const filled = r.trades.filter((t) => t.outcome !== "no_fill");
-  return { n: filled.length, winRate: r.winRate, expectancyR: r.expectancyR };
+  return { n: filled.length, winRate: r.winRate, expectancyR: r.expectancyR, sides: r.bySide };
 }

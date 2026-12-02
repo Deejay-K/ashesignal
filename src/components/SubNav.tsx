@@ -12,6 +12,8 @@ export default function SubNav({ path }: { path: string }) {
   const here = g.items.find((i) => isActive(i.href));
   const shown = here?.section ? g.items.filter((i) => i.section === here.section) : g.items;
   if (shown.length < 2) return null;
+  // Stage 59: the "Calls" pages (Discovery, Stocks, plan) are already in the quick links bar on every page.
+  if (here?.section === "Calls") return null;
   return (
     <div className="subnav" role="navigation" aria-label={`${g.label} pages`}>
       <div className="subnav-inner">

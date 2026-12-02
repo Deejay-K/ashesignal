@@ -3,6 +3,7 @@
 import { esc, type Keyboard } from "@/lib/telegram";
 import { fmtUsd } from "@/lib/format";
 import { CLASS_LABEL } from "./instruments";
+import { recordLine } from "@/lib/signal-record";
 import type { StockSignal } from "./screen";
 
 const SITE = () => (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
@@ -35,10 +36,11 @@ export function stockText(p: StockSignal): string {
   const head = `${icon(p)} <b>NEW STOCK CALL</b> (${esc(CLASS_LABEL[p.cls])})\n<b>${esc(p.ticker)}</b> ${esc(p.name !== p.ticker ? `(${p.name}) ` : "")}${s.side === "LONG" ? "🟢 LONG" : "🔴 SHORT"} ${esc(p.timeframe)} · score ${s.confidence}/100 · ${s.riskRewardTp2}R\nTrade it on Binance Futures, TradFi tab: <code>${esc(p.binance)}</code>`;
   const chop = p.cryptoChoppy ? `\n🌊 <b>Crypto is choppy right now</b>${p.cryptoHeadline ? ` (${esc(p.cryptoHeadline.replace(/^Choppy: /, "").replace(/\.\s*$/, ""))})` : ""}. Stocks are where the cleaner setups are today.` : "";
   const why = p.qualifies[0] ? `\n${esc(p.qualifies[0])}` : "";
+  const rec = recordLine(p.ticker, s.side, p.record, p.live);
   const pre = `\n<pre>${esc(stockCopyText(p))}</pre>`;
   const hours = `\n🕐 ${esc(p.session)}. The contract trades 24/7, but outside market hours its price can jump at the next open: keep the stop on, and size for a gap.`;
   const data = p.source === "yahoo" ? "\nLevels are read from the real market's chart (the contract follows it while the market is open)." : "";
-  return `${head}${chop}${why}${pre}${hours}${data}\nLong-press the block to copy. Manual trading only. Not financial advice.`;
+  return `${head}${chop}${why}${rec}${pre}${hours}${data}\nLong-press the block to copy. Manual trading only. Not financial advice.`;
 }
 
 export function stockKeyboard(p: StockSignal): Keyboard {

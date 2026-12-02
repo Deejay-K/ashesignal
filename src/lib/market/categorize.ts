@@ -8,7 +8,7 @@ export type Category = "confirmed" | "watching" | "none";
 export interface WatchItem { what: string; why: string; needs: string }
 
 /** The engine's own recent record on this chart (walk-forward backtest of its signals). */
-export interface EngineRecord { n: number; winRate: number | null; expectancyR: number | null }
+export interface EngineRecord { n: number; winRate: number | null; expectancyR: number | null; /** Stage 59: split by direction. */ sides?: Record<"LONG" | "SHORT", { n: number; winRate: number | null; avgR: number | null }> }
 
 export interface CategorizeContext {
   /** Next-higher timeframe analysis (1h -> 4h, 4h -> 1d). A confirmed setup against it is demoted to watching. */

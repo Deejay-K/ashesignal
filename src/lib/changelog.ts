@@ -6,6 +6,18 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "59",
+    date: "2026-12-02",
+    title: "Past win rate on every call, and easier menus",
+    items: [
+      "Every Confirmed Trade and stock call in Telegram now shows how earlier signals in the same direction went: for example \"58% of past short signals on this 4h chart won (12 trades)\", plus how this app's real earlier calls on that coin ended (won, stopped, expired).",
+      "When there are too few past signals to judge, the call says so instead of showing a misleading percentage.",
+      "Coin cards on the website split the engine's record into longs and shorts too.",
+      "New quick links under the menu on every page: Confirmed Trades, Stocks, Today's plan, Track record and My journal, one tap away.",
+      "Menus are shorter: the calls come first, Track record leads the More menu, and rarely used pages (Engine performance, Simulator, Engine Lab, System status) are folded under Advanced.",
+    ],
+  },
+  {
     version: "58",
     date: "2026-12-02",
     title: "Signals keep flowing even if the website is down",
