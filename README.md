@@ -8,7 +8,7 @@ Crypto trading-intelligence platform by **Ashe Foundry**: real market data, mult
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000 
+npm run dev        # http://localhost:3000
 ```
 
 No API keys are required for Stage 1. Copy `.env.example` to `.env.local` and add a free CoinGecko Demo key if you hit rate limits.

@@ -6,6 +6,16 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "58",
+    date: "2026-12-02",
+    title: "Signals keep flowing even if the website is down",
+    items: [
+      "The engine that finds Confirmed Trades, stock calls and speculative setups, sends them to Telegram, follows them up and grades them now runs on its own machine, separate from the website.",
+      "So if the website is ever down or slow, new calls, follow-ups (entry zone, TP1 to TP3, stop, cancelled), digests and the weekly recap still arrive in Telegram.",
+      "The website itself is lighter and faster, because it no longer does the heavy scanning work every 5 minutes.",
+    ],
+  },
+  {
     version: "57.2",
     date: "2026-11-30",
     title: "Live charts for stock calls",
