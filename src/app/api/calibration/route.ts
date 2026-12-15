@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +11,7 @@ let memo: { at: number; value: Calibration } | null = null;
 const BANDS: [string, number, number][] = [["<50", 0, 50], ["50-59", 50, 60], ["60-69", 60, 70], ["70-79", 70, 80], ["80+", 80, 101]];
 
 /** Confidence calibration: for each confidence band, how often resolved signals reached TP1 before the stop. */
-export async function GET() {
+async function handleGET() {
   if (memo && Date.now() - memo.at < 10 * 60_000) return NextResponse.json(memo.value);
   const sb = supabaseAdmin();
   if (!sb) return NextResponse.json({ buckets: [], byKind: {}, total: 0, updatedAt: null });
@@ -27,3 +28,6 @@ export async function GET() {
   memo = { at: Date.now(), value };
   return NextResponse.json(value);
 }
+
+// Stage 60.1: served from Vercel's CDN for 600 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 600);

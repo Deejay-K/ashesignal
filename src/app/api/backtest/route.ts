@@ -3,12 +3,13 @@ import { ensureEngineConfig } from "@/lib/engine-config";
 import { getOhlcv } from "@/lib/market/ohlcv";
 import { backtest } from "@/lib/ta/backtest";
 import { TIMEFRAMES, type Timeframe } from "@/lib/types";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 const cache = new Map<string, { at: number; v: unknown }>();
 
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   await ensureEngineConfig();
   const sp = req.nextUrl.searchParams;
   const tf = (sp.get("tf") ?? "4h") as Timeframe;
@@ -30,3 +31,6 @@ export async function GET(req: NextRequest) {
   cache.set(key, { at: Date.now(), v });
   return NextResponse.json(v);
 }
+
+// Stage 60.1: served from Vercel's CDN for 300 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 300);

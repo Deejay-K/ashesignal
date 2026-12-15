@@ -726,3 +726,14 @@ Stock, ETF, commodity and currency calls were added in stage 57 and removed comp
 
 **Switch automatic changes off:** add the GitHub secret `ENGINE_AUTO_ADOPT` with the value `off`. The Lab keeps testing and showing results; nothing changes on its own.
 
+## 63. Stage 60.1 - Supabase usage (egress and log quotas)
+
+Supabase's free plan includes 5 GB of egress (data sent out of the database) and 1 GB of request logs a month. Both grow with the number of requests and the size of each answer. What changed:
+
+- **One worker run per 5 minutes.** cron-job.org and GitHub's own timer could both start a run for the same 5 minutes, and the second repeated every job. A run that starts less than 4 minutes after the previous one now stops at once. Each step's "last run" time is kept in one `api_cache` row (`worker:last`) instead of one read per step per run.
+- **Slower jobs run less often:** resolve 10 min, spec 10 min, settle 15 min, plan, digest and review 20 min, announce and recap 30 min, liquidity 25 min, snapshot, spot and briefing 60 min, watchdog daily. Screener, delivery, follow-ups, alerts, whales and the Engine Lab still run every 5 minutes.
+- **Smaller reads:** grading reads only signals without an outcome (the database leaves the graded ones out). The resolver writes a row only when something changed. The screener reads the full detail snapshot only for rows that are Confirmed. The Engine Lab reads all its results only when a full re-test pass ends, then at most every 6 hours.
+- **Website:** the Proxy no longer asks Supabase Auth who you are on every request; only real page loads of signed-in visitors do. Auto-refresh pauses while a tab is hidden, and the Telegram link box polls only until it is linked (10 minutes at most). Public data routes are cached by Vercel's CDN for 15 seconds to an hour (`src/lib/http-cache.ts`).
+- **See it:** every worker run ends with "Supabase this run: N requests, X KB received" and the biggest steps (GitHub, Actions, a run, step "Run every job").
+- Supabase, Organization, Usage shows the monthly totals; the new numbers show from the day of the deploy.
+

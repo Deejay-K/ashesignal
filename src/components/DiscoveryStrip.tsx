@@ -1,5 +1,6 @@
 "use client";
 
+import { currentVenue } from "@/lib/venue-pref";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import WhyNone from "./WhyNone";
@@ -19,7 +20,7 @@ export default function DiscoveryStrip() {
   const [note, setNote] = useState<string | null>(null);
   const [why, setWhy] = useState<Why | null>(null);
   useEffect(() => {
-    sharedJson<{ counts?: Record<string, number>; note?: string; why?: Why | null }>("/api/opportunities?cat=all").then((d) => { setCounts(d?.counts ?? {}); if (d?.note) setNote(d.note); setWhy(d?.why ?? null); });
+    sharedJson<{ counts?: Record<string, number>; note?: string; why?: Why | null }>(`/api/opportunities?cat=all&venue=${currentVenue()}`).then((d) => { setCounts(d?.counts ?? {}); if (d?.note) setNote(d.note); setWhy(d?.why ?? null); });
   }, []);
   return (
     <div className="space-y-2">

@@ -1,21 +1,22 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useState } from "react";
 import type { PriceBoard as PB } from "@/lib/market/prices";
 import { fmtPct, fmtUsd, pctClass } from "@/lib/format";
 import { Section } from "./ui";
-import { VENUE_EVENT } from "@/lib/venue-pref";
+import { VENUE_EVENT, currentVenue } from "@/lib/venue-pref";
 import { VENUE_META, splitInstrument, type VenueId } from "@/lib/venues";
 
 export default function PriceBoard({ symbol }: { symbol: string }) {
   const [b, setB] = useState<PB | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => fetch(`/api/prices?symbol=${encodeURIComponent(symbol)}`).then((r) => r.json()).then((j) => alive && setB(j)).catch(() => {});
+    const load = () => fetch(`/api/prices?symbol=${encodeURIComponent(symbol)}&venue=${currentVenue()}`).then((r) => r.json()).then((j) => alive && setB(j)).catch(() => {});
     load();
-    const t = setInterval(load, 20_000);
+    const stop = everyVisible(load, 30_000);
     window.addEventListener(VENUE_EVENT, load);
-    return () => { alive = false; clearInterval(t); window.removeEventListener(VENUE_EVENT, load); };
+    return () => { alive = false; stop(); window.removeEventListener(VENUE_EVENT, load); };
   }, [symbol]);
   if (!b) return <Section title="Exchange prices"><div className="h-24 animate-pulse rounded-lg bg-bg-3" /></Section>;
   if (!b.venues.length) return null;

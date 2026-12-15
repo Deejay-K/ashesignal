@@ -5,11 +5,12 @@ import { analyzeTimeframe } from "@/lib/ta/analysis";
 import { analyzeAsset } from "@/lib/market/analyze";
 import { TIMEFRAMES, type Timeframe } from "@/lib/types";
 import { venueFromRequest } from "@/lib/venue-pref";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
 /** ?symbol=SOL&id=solana[&tf=1h] - single timeframe when tf given, else multi-timeframe consensus. */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   await ensureEngineConfig();
   const sp = req.nextUrl.searchParams;
   const ref = {
@@ -28,3 +29,6 @@ export async function GET(req: NextRequest) {
   const tfs = sp.get("tfs")?.split(",").filter((t): t is Timeframe => TIMEFRAMES.includes(t as Timeframe));
   return NextResponse.json(await analyzeAsset(ref, tfs?.length ? tfs : undefined));
 }
+
+// Stage 60.1: served from Vercel's CDN for 60 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 60, { venue: true });

@@ -5,11 +5,12 @@ import { analyzeTimeframe } from "@/lib/ta/analysis";
 import { priceBoard } from "@/lib/market/prices";
 import { TIMEFRAMES, type Timeframe } from "@/lib/types";
 import { safe } from "@/lib/fetch";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
 /** GET /api/conditions[?symbol=&id=&network=&pool=&tf=&liquidity=] - global + asset trade conditions. */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const g = await globalConditions();
   const tf = sp.get("tf") as Timeframe | null;
@@ -24,3 +25,6 @@ export async function GET(req: NextRequest) {
   const conditions = [...asset, ...g.conditions];
   return NextResponse.json({ ...summarize(conditions), conditions, events: g.events, source: g.source, generatedAt: Date.now() });
 }
+
+// Stage 60.1: served from Vercel's CDN for 60 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 60);

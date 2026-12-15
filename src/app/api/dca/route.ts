@@ -3,12 +3,13 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { search } from "@/lib/providers/coingecko";
 import { planLadder, resolveZone, type DcaWeighting } from "@/lib/dca";
 import { safe } from "@/lib/fetch";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 /** /api/dca?symbol=SOL&budget=200&count=4&weighting=even[&low=&high=] */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const q = req.nextUrl.searchParams;
   const sym = (q.get("symbol") ?? "").trim();
   if (!sym) return NextResponse.json({ error: "symbol required" }, { status: 400 });
@@ -24,3 +25,6 @@ export async function GET(req: NextRequest) {
   const plan = planLadder({ symbol: coin.symbol, price: z.price, zone, budget, count: Number(q.get("count")) || 4, weighting: (q.get("weighting") === "heavier-low" ? "heavier-low" : "even") as DcaWeighting, zoneSource: low > 0 && high > low ? "Your custom zone" : z.source, takeProfit: z.takeProfit });
   return NextResponse.json({ ...plan, coingeckoId: coin.id, name: hit.name });
 }
+
+// Stage 60.1: served from Vercel's CDN for 300 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 300);

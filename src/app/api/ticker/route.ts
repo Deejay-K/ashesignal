@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { publicName } from "@/lib/nickname";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ let memo: { at: number; items: TickerItem[] } | null = null;
  * email, an amount of money or a position size. Paper trades are left out. A member can hide their trades in
  * their profile. Results are what members logged in their own journal.
  */
-export async function GET() {
+async function handleGET() {
   if (memo && Date.now() - memo.at < 60_000) return NextResponse.json({ items: memo.items });
   const sb = supabaseAdmin();
   if (!sb) return NextResponse.json({ items: [] });
@@ -41,3 +42,6 @@ export async function GET() {
   memo = { at: Date.now(), items };
   return NextResponse.json({ items });
 }
+
+// Stage 60.1: served from Vercel's CDN for 120 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 120);

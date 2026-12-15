@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useMemo, useState } from "react";
 import { squixiSay, setupBriefing, patternBriefing } from "@/lib/mascot";
 import { supabaseBrowser } from "@/lib/supabase/client";
@@ -149,10 +150,10 @@ export default function AnalysisPanel({ asset, defaultTf = "4h", title }: { asse
   // refresh the active timeframe periodically (fallback when no live socket; also refreshes analysis)
   useEffect(() => {
     const ms = tf === "1m" ? 15_000 : tf === "5m" ? 30_000 : tf === "15m" || tf === "30m" ? 60_000 : 120_000;
-    const t = setInterval(() => {
+    const stop = everyVisible(() => {
       fetch(`/api/ohlcv?${qs(asset, { tf })}`).then((r) => r.json()).then((o) => o.candles?.length && setCandles(o.candles)).catch(() => {});
     }, ms);
-    return () => clearInterval(t);
+    return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, tf]);
 

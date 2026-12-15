@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { Disclaimer, Empty } from "@/components/ui";
@@ -49,11 +50,11 @@ function OpportunitiesInner() {
   useEffect(() => { setVenueState(currentVenue()); const on = () => setVenueState(currentVenue()); window.addEventListener(VENUE_EVENT, on); return () => window.removeEventListener(VENUE_EVENT, on); }, []);
   useEffect(() => {
     let alive = true;
-    const load = () => fetch("/api/opportunities?cat=all").then((r) => r.json()).then((x) => { if (alive) setD(x); }).catch(() => {});
+    const load = () => fetch(`/api/opportunities?cat=all&venue=${currentVenue()}`).then((r) => r.json()).then((x) => { if (alive) setD(x); }).catch(() => {});
     load();
     (window as unknown as { __oppReload?: () => void }).__oppReload = load;
-    const id = setInterval(load, 120_000);
-    return () => { alive = false; clearInterval(id); };
+    const stop = everyVisible(load, 120_000);
+    return () => { alive = false; stop(); };
   }, []);
   useEffect(() => { setSort(tab === "spot" ? "confidence" : tab === "speculative" ? "updated" : "confidence"); }, [tab]);
 

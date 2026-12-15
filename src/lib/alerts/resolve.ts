@@ -114,7 +114,11 @@ export async function resolveTable(sb: SupabaseClient, table: "saved_setups" | "
       await deliver(sb, { userId: row.user_id, alertId: null, symbol: row.symbol, kind: "trade", title, body, url: "/setups" });
       patch.notified_status = st;
     }
-    await sb.from(table).update(patch).eq("id", row.id);
+    // Stage 60.1: skip the write when nothing changed (it used to rewrite every open row on every run).
+    // Journal rows keep their last_checked_at stamp only when there are more than 40 open (it rotates the batch).
+    const changed = Object.entries(patch).some(([k, v]) => k !== "last_checked_at" && k !== "outcome_note" && String(row[k] ?? "") !== String(v ?? ""))
+      || (isSaved && (data?.length ?? 0) >= 40);
+    if (changed) await sb.from(table).update(patch).eq("id", row.id);
   }
   return { checked, resolved };
 }

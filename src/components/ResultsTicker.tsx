@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -18,8 +19,8 @@ export default function ResultsTicker() {
   useEffect(() => {
     let alive = true;
     const load = () => sharedJson<{ items?: Item[] }>("/api/ticker", 60_000).then((j) => { if (alive && j?.items) setItems(j.items); });
-    load(); const t = setInterval(load, 120_000);
-    return () => { alive = false; clearInterval(t); };
+    load(); const stop = everyVisible(load, 120_000);
+    return () => { alive = false; stop(); };
   }, []);
   if (!items.length || path.startsWith("/login")) return null;
   const wins = items.filter((i) => i.win).length;

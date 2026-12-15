@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 
@@ -14,7 +15,7 @@ export default function StatusPage() {
   const [s, setS] = useState<Status | null>(null);
   const [busy, setBusy] = useState(true);
   const load = useCallback(() => { setBusy(true); fetch("/api/status").then((r) => r.json()).then(setS).catch(() => setS({ overall: "down", headline: "The status check itself did not answer.", checks: [], at: new Date().toISOString() })).finally(() => setBusy(false)); }, []);
-  useEffect(() => { load(); const t = setInterval(load, 60_000); return () => clearInterval(t); }, [load]);
+  useEffect(() => { load(); return everyVisible(load, 60_000); }, [load]);
   if (s?.error) return <div className="mx-auto max-w-xl space-y-3"><h1 className="text-xl font-bold">System status</h1><div className="card p-4 text-sm text-fg-2">{s.error}</div><Link className="link text-sm" href="/login">Sign in</Link></div>;
   const tone = s?.overall === "ok" ? "border-mint/40" : s?.overall === "warn" ? "border-amber/40" : "border-red/40";
   return (

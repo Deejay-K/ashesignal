@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
 /** Recent large transfers across tracked tokens (last 48h), grouped per token with net exchange flow. */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const sb = supabaseAdmin();
   if (!sb) return NextResponse.json({ events: [], tokens: [], note: "Whale tracking needs the worker (SUPABASE_SERVICE_ROLE_KEY)." });
   const hours = Number(req.nextUrl.searchParams.get("hours") ?? 48);
@@ -22,3 +23,6 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({ events: (data ?? []).slice(0, 60), tokens: [...byTok.values()].sort((a, b) => b.totalUsd - a.totalUsd), hours });
 }
+
+// Stage 60.1: served from Vercel's CDN for 120 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 120);

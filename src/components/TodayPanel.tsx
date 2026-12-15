@@ -27,7 +27,7 @@ export default function TodayPanel() {
     window.addEventListener(VENUE_EVENT, on);
     sharedJson<{ verdict?: string; headline: string }>("/api/conditions", 60_000).then((j) => { if (j?.verdict) setCond({ verdict: j.verdict, headline: j.headline }); }).finally(done("cond"));
     sharedJson<{ label: string; advice: string }>("/api/regime", 60_000).then((j) => { if (j?.label) setRegime(j); }).finally(done("regime"));
-    sharedJson<{ items?: Opp[] }>("/api/opportunities?cat=all").then((j) => setOpps(j?.items ?? []));
+    sharedJson<{ items?: Opp[] }>(`/api/opportunities?cat=all&venue=${currentVenue()}`).then((j) => setOpps(j?.items ?? []));
     fetch("/api/me/heat").then((r) => (r.ok ? r.json() : null)).then((j) => setHeat(j?.current ?? null)).catch(() => setHeat(null));
     fetch("/api/me/alerts").then((r) => (r.ok ? r.json() : null)).then((j) => setAlerts(j ? { unread: (j.events ?? []).filter((e: { read: boolean }) => !e.read).length, active: (j.alerts ?? []).filter((a: { active: boolean }) => a.active).length } : null)).catch(() => setAlerts(null));
     fetch("/api/fng?limit=1").then((r) => (r.ok ? r.json() : null)).then((j) => { const d = j?.data?.[0]; if (d) setFng({ value: Number(d.value), label: d.classification ?? d.label ?? "" }); }).catch(() => {}).finally(done("fng"));

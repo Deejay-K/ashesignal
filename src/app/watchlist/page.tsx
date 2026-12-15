@@ -1,5 +1,7 @@
 "use client";
 
+import { currentVenue } from "@/lib/venue-pref";
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getWatchlist, toggleWatch, type WatchItem } from "@/lib/watchlist";
@@ -46,11 +48,11 @@ export default function WatchlistPage() {
     if (!ids.length) return setCoins([]);
     const load = () => {
       fetch(`/api/market/coins?ids=${ids.join(",")}`).then((r) => r.json()).then((d) => setCoins(d.coins ?? [])).catch(() => {});
-      fetch(`/api/opportunities?cat=all`).then((r) => r.json()).then((d) => { const m: Record<string, { cat: string; tf: string; side: string | null; entry: { low: number; high: number } | null; price: number | null }[]> = {}; for (const o of d.items ?? []) { if (!ids.includes(String(o.assetKey).replace(/^cg:/, ""))) continue; const k = String(o.assetKey).replace(/^cg:/, ""); (m[k] ??= []).push({ cat: o.category, tf: o.timeframe, side: o.side, entry: o.detail?.setup?.entry ?? null, price: o.price ?? null }); } setCats(m); }).catch(() => {});
+      fetch(`/api/opportunities?cat=all&venue=${currentVenue()}`).then((r) => r.json()).then((d) => { const m: Record<string, { cat: string; tf: string; side: string | null; entry: { low: number; high: number } | null; price: number | null }[]> = {}; for (const o of d.items ?? []) { if (!ids.includes(String(o.assetKey).replace(/^cg:/, ""))) continue; const k = String(o.assetKey).replace(/^cg:/, ""); (m[k] ??= []).push({ cat: o.category, tf: o.timeframe, side: o.side, entry: o.detail?.setup?.entry ?? null, price: o.price ?? null }); } setCats(m); }).catch(() => {});
     };
     load();
-    const t = setInterval(load, 60_000);
-    return () => clearInterval(t);
+    const stop = everyVisible(load, 120_000);
+    return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, active, lists, guest]);
 

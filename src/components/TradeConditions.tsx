@@ -1,5 +1,6 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useState } from "react";
 import { sharedJson } from "@/lib/shared-fetch";
 import type { ConditionsReport } from "@/lib/market/conditions";
@@ -13,8 +14,8 @@ export default function TradeConditions({ query, compact = false }: { query?: Re
     let alive = true;
     const load = () => sharedJson<Parameters<typeof setR>[0]>(`/api/conditions${qs ? `?${qs}` : ""}`, 60_000).then((j) => { if (alive && j) setR(j); });
     load();
-    const t = setInterval(load, 120_000);
-    return () => { alive = false; clearInterval(t); };
+    const stop = everyVisible(load, 120_000);
+    return () => { alive = false; stop(); };
   }, [qs]);
   if (!r) return <div className={`card ${compact ? "h-10" : "h-14"} animate-pulse`} />;
   const tone = r.verdict === "avoid" ? "border-red bg-red-dim" : r.verdict === "caution" ? "border-amber bg-amber-dim" : "border-mint bg-mint-dim";

@@ -49,8 +49,16 @@ export async function GET(req: Request) {
   const slice = all ? coins : coins.slice(batch * BATCH, batch * BATCH + BATCH);
   const regime = await safe(marketRegime()).then((r) => (r.ok ? r.data : null));
   const rows: Record<string, unknown>[] = [];
-  const { data: prevRows } = await sb.from("coin_metrics").select("asset_key, timeframe, category, category_since, detail, setup_kind").in("asset_key", slice.map((c) => `cg:${c.id}`));
-  const prev = new Map((prevRows ?? []).map((r) => [`${r.asset_key}|${r.timeframe}`, r]));
+  // Stage 60.1: the full detail snapshot (several KB per row) is only needed for rows that are Confirmed right now, and
+  // only its setup and reasons; it used to be read for all 30 rows of the batch on every run.
+  const keys = slice.map((c) => `cg:${c.id}`);
+  const { data: prevBase } = await sb.from("coin_metrics").select("asset_key, timeframe, category, category_since, setup_kind").in("asset_key", keys);
+  const { data: prevConf } = (prevBase ?? []).some((r) => r.category === "confirmed")
+    ? await sb.from("coin_metrics").select("asset_key, timeframe, setup:detail->setup, qualifies:detail->qualifies").in("asset_key", keys).eq("category", "confirmed")
+    : { data: [] as { asset_key: string; timeframe: string; setup: unknown; qualifies: unknown }[] };
+  const confDetail = new Map((prevConf ?? []).map((r) => [`${r.asset_key}|${r.timeframe}`, { setup: r.setup, qualifies: r.qualifies }]));
+  const prevRows = (prevBase ?? []).map((r) => ({ ...r, detail: confDetail.get(`${r.asset_key}|${r.timeframe}`) ?? null }));
+  const prev = new Map(prevRows.map((r) => [`${r.asset_key}|${r.timeframe}`, r]));
   const history: Record<string, unknown>[] = [];
   const promoted: ConfirmedSignal[] = [];
   // Stage 52: every new signal is queued in the signals ledger; the deliver worker sends it and logs each decision.

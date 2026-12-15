@@ -4,14 +4,14 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Disclaimer, Section } from "@/components/ui";
 import { fmtUsd, timeAgo } from "@/lib/format";
-import { VENUE_EVENT } from "@/lib/venue-pref";
+import { VENUE_EVENT, currentVenue } from "@/lib/venue-pref";
 import type { Movers, Mover } from "@/lib/movers";
 
 /** Market movers: gainers, losers, volume spikes, and what confirmed or lost confirmation in the last 24 hours. */
 export default function MoversPage() {
   const [m, setM] = useState<Movers | null | undefined>(undefined);
   const [onlyMine, setOnlyMine] = useState(false);
-  const load = () => fetch("/api/movers").then((r) => (r.ok ? r.json() : null)).then(setM).catch(() => setM(null));
+  const load = () => fetch(`/api/movers?venue=${currentVenue()}`).then((r) => (r.ok ? r.json() : null)).then(setM).catch(() => setM(null));
   useEffect(() => { load(); const h = () => load(); window.addEventListener(VENUE_EVENT, h); return () => window.removeEventListener(VENUE_EVENT, h); }, []);
   if (m === undefined) return <div className="space-y-3"><div className="skeleton h-8 w-48" /><div className="skeleton h-64" /></div>;
   if (!m) return <p className="text-sm text-red">Movers unavailable right now.</p>;

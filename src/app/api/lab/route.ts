@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { ADOPT, aggregate, labVariants, type LabRow } from "@/lib/ta/lab";
 import { ensureEngineConfig } from "@/lib/engine-config";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -12,13 +13,13 @@ export type { VariantAgg } from "@/lib/ta/lab";
  * production rules. Stage 60: variants follow the live rules, comparisons use only charts re-tested since the last rule
  * change (once enough are), and the response says what the Lab adopted and when.
  */
-export async function GET() {
+async function handleGET() {
   const sb = supabaseAdmin();
   if (!sb) return NextResponse.json({ variants: [], charts: [], note: "Needs the worker (SUPABASE_SERVICE_ROLE_KEY)." });
   const live = await ensureEngineConfig();
   const variants = labVariants(live);
   const [{ data }, { data: cfg }, { data: hist }] = await Promise.all([
-    sb.from("engine_lab").select("*").limit(10000),
+    sb.from("engine_lab").select("asset_key, symbol, timeframe, variant, filled, wins, losses, expired, win_rate, expectancy_r, profit_factor, updated_at").limit(10000),
     sb.from("engine_config").select("updated_at, updated_by, note").eq("key", "gates").maybeSingle(),
     sb.from("engine_config_history").select("changed_at, changed_by, note").eq("key", "gates").order("changed_at", { ascending: false }).limit(10),
   ]);
@@ -40,3 +41,6 @@ export async function GET() {
     history: (hist ?? []).map((h) => ({ at: h.changed_at, by: h.changed_by, note: h.note })),
   });
 }
+
+// Stage 60.1: served from Vercel's CDN for 300 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 300);

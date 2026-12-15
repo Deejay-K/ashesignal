@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/admin";
+import { cdnCached } from "@/lib/http-cache";
 
 export const dynamic = "force-dynamic";
 
 /** Public engine hit-rate stats from signal_log, grouped by timeframe, kind and side. */
-export async function GET(req: NextRequest) {
+async function handleGET(req: NextRequest) {
   const sb = supabaseAdmin();
   if (!sb) return NextResponse.json({ error: "not configured", groups: [] }, { status: 501 });
   const asset = req.nextUrl.searchParams.get("asset");
@@ -43,3 +44,6 @@ export async function GET(req: NextRequest) {
     recent: rows.slice(0, 50),
   });
 }
+
+// Stage 60.1: served from Vercel's CDN for 300 s (see src/lib/http-cache.ts).
+export const GET = cdnCached(handleGET, 300);

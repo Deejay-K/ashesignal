@@ -1,5 +1,6 @@
 "use client";
 
+import { currentVenue } from "@/lib/venue-pref";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 
@@ -11,7 +12,7 @@ export default function Headline() {
   useEffect(() => {
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), 20_000);
-    fetch("/api/headline", { signal: ctl.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => setH(j?.stance ? j : null)).catch(() => setH(null)).finally(() => clearTimeout(timer));
+    fetch(`/api/headline?venue=${currentVenue()}`, { signal: ctl.signal }).then((r) => (r.ok ? r.json() : null)).then((j) => setH(j?.stance ? j : null)).catch(() => setH(null)).finally(() => clearTimeout(timer));
     return () => { clearTimeout(timer); ctl.abort(); };
   }, []);
   if (h === undefined) return <div className="card h-[76px] animate-pulse" aria-label="Loading today's headline" />;

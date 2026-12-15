@@ -43,10 +43,11 @@ export async function GET(req: Request) {
   const done = new Set((fresh ?? []).map((r) => `${r.asset_key}|${r.timeframe}`));
   const queue: { id: string; symbol: string; tf: Timeframe }[] = [];
   for (const c of coins) for (const tf of TFS) if (!done.has(`cg:${c.id}|${tf}`)) queue.push({ id: c.id, symbol: c.symbol, tf });
-  let processed = 0;
+  let processed = 0, attempted = 0;
   const rows: Record<string, unknown>[] = [];
   for (const q of queue) {
     if (Date.now() - started > BUDGET - 12_000) break;
+    attempted++; // charts without usable candles count as done for this pass (they are retried next pass)
     const r = await safe(getOhlcv({ symbol: q.symbol, coingeckoId: q.id }, q.tf, 500));
     if (!r.ok || r.data.quality !== "verified" || r.data.candles.length < 200) continue;
     processed++;
@@ -66,7 +67,16 @@ export async function GET(req: Request) {
 
   // ---- Automatic adoption: one rule change at a time, only on charts re-tested under the current rules ----
   let adoption: unknown = null;
-  if (process.env.ENGINE_AUTO_ADOPT !== "off") {
+  // Stage 60.1: reading every result is the Lab's biggest database read, so it only happens once a full re-test pass is
+  // done (nothing left in the queue), right when it finishes and then at most every 6 hours.
+  const remaining = queue.length - attempted;
+  let due = false;
+  if (process.env.ENGINE_AUTO_ADOPT !== "off" && remaining === 0) {
+    const { data: mark } = await sb.from("api_cache").select("fetched_at").eq("key", "lab:adopt-check").maybeSingle();
+    due = processed > 0 || !mark || Date.now() - Date.parse(mark.fetched_at) > 6 * 3_600_000;
+    if (due) await sb.from("api_cache").upsert({ key: "lab:adopt-check", value: { at: new Date().toISOString() }, fetched_at: new Date().toISOString() });
+  }
+  if (due) {
     const { data: labRows } = await sb.from("engine_lab").select("asset_key, timeframe, variant, filled, wins, losses, expired, expectancy_r, profit_factor, updated_at").gt("updated_at", new Date(Math.max(changedAt, Date.now() - 72 * 3600_000)).toISOString()).limit(10000);
     const recent = (labRows ?? []) as LabRow[];
     const charts = new Set(recent.filter((r) => r.variant === "production").map((r) => `${r.asset_key}|${r.timeframe}`)).size;
@@ -81,6 +91,6 @@ export async function GET(req: Request) {
         adoption = { adopted: pick.variant.id, gainR: pick.gainR, note };
       } else adoption = { error: up.error.message };
     } else adoption = { adopted: null, charts };
-  }
-  return NextResponse.json({ ok: true, processed, remaining: queue.length - processed, variants: variants.length, btcCandles: btc.length, adoption, seconds: Math.round((Date.now() - started) / 1000) });
+  } else adoption = { adopted: null, note: remaining ? `waiting for the re-test pass (${remaining} charts left)` : "checked within the last 6 hours" };
+  return NextResponse.json({ ok: true, processed, remaining, variants: variants.length, btcCandles: btc.length, adoption, seconds: Math.round((Date.now() - started) / 1000) });
 }

@@ -20,13 +20,22 @@ export interface SettleReport { open: number; graded: number; byOutcome: Record<
 export async function settleOpen(sb: SupabaseClient, budgetMs = 40_000): Promise<SettleReport> {
   const started = Date.now();
   const rep: SettleReport = { open: 0, graded: 0, byOutcome: {}, waiting: 0, errors: 0 };
-  // Every signal in the window (paged), so older open trades are never crowded out by newer ones.
-  const sigs = await selectAll<any>((a, b) => sb.from("signals")
-    .select("id, kind, coingecko_id, symbol, timeframe, side, created_at, entry_low, entry_high, entry_mid, sl1, tp1, tp2, tp3")
-    .gte("created_at", new Date(started - LOOKBACK_MS).toISOString()).order("created_at", { ascending: true }).order("id", { ascending: true }).range(a, b));
-  const ids = sigs.map((s: any) => s.id as string);
-  const done = new Set((await selectIn(ids, (ch, a, b) => sb.from("signal_outcomes").select("signal_id").in("signal_id", ch).order("signal_id", { ascending: true }).range(a, b))).map((o: any) => o.signal_id as string));
-  const open = sigs.filter((s: any) => !done.has(s.id)); // oldest first
+  // Every OPEN signal in the window (paged), so older open trades are never crowded out by newer ones.
+  // Stage 60.1: the database leaves out signals that already have an outcome (anti-join), instead of sending every
+  // signal of the last weeks on every run. Falls back to the old two-query way if the join is not available.
+  const COLS = "id, kind, coingecko_id, symbol, timeframe, side, created_at, entry_low, entry_high, entry_mid, sl1, tp1, tp2, tp3";
+  const fromIso = new Date(started - LOOKBACK_MS).toISOString();
+  let open: any[];
+  try {
+    open = await selectAll<any>((a, b) => sb.from("signals").select(`${COLS}, signal_outcomes(signal_id)`).is("signal_outcomes", null)
+      .gte("created_at", fromIso).order("created_at", { ascending: true }).order("id", { ascending: true }).range(a, b));
+  } catch {
+    const sigs = await selectAll<any>((a, b) => sb.from("signals").select(COLS)
+      .gte("created_at", fromIso).order("created_at", { ascending: true }).order("id", { ascending: true }).range(a, b));
+    const ids = sigs.map((s: any) => s.id as string);
+    const done = new Set((await selectIn(ids, (ch, a, b) => sb.from("signal_outcomes").select("signal_id").in("signal_id", ch).order("signal_id", { ascending: true }).range(a, b))).map((o: any) => o.signal_id as string));
+    open = sigs.filter((s: any) => !done.has(s.id)); // oldest first
+  }
   rep.open = open.length;
 
   // Graded on 1h candles for every timeframe (the real order of events inside a daily candle matters). 300 hourly

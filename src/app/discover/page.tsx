@@ -1,12 +1,13 @@
 "use client";
 
+import { everyVisible } from "@/lib/poll";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { DiscoverItem, DiscoverResult } from "@/lib/market/discover";
 import { fmtPct, fmtUsd, pctClass, timeAgo } from "@/lib/format";
 import { Disclaimer, Empty, RiskBadge, Section } from "@/components/ui";
 import type { LiquidityChange } from "@/lib/market/liquidity";
-import { VENUE_EVENT } from "@/lib/venue-pref";
+import { VENUE_EVENT, currentVenue } from "@/lib/venue-pref";
 import { VENUE_META } from "@/lib/venues";
 
 const CATS: { key: keyof Omit<DiscoverResult, "errors" | "generatedAt" | "venue" | "breadth">; label: string; note: string }[] = [
@@ -35,14 +36,14 @@ export default function DiscoverPage() {
   const [minMove, setMinMove] = useState(0);
   const [capBand, setCapBand] = useState("all");
 
-  const load = () => fetch("/api/discover").then((r) => r.json()).then((j) => (j.error ? setErr(j.error) : setD(j))).catch((e) => setErr(String(e)));
+  const load = () => fetch(`/api/discover?venue=${currentVenue()}`).then((r) => r.json()).then((j) => (j.error ? setErr(j.error) : setD(j))).catch((e) => setErr(String(e)));
   useEffect(() => {
     load();
     fetch("/api/liquidity").then((r) => r.json()).then(setLiq).catch(() => {});
     fetch("/api/whales").then((r) => r.json()).then(setWh).catch(() => {});
-    const t = setInterval(load, 120_000);
+    const stop = everyVisible(load, 120_000);
     window.addEventListener(VENUE_EVENT, load);
-    return () => { clearInterval(t); window.removeEventListener(VENUE_EVENT, load); };
+    return () => { stop(); window.removeEventListener(VENUE_EVENT, load); };
   }, []);
 
   const chains = useMemo(() => {
