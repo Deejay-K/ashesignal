@@ -85,9 +85,7 @@ export function message(e: Event): { text: string; close: boolean } {
 
 export async function runFollowups(sb: SupabaseClient, budgetMs = 40_000): Promise<{ checked: number; events: number; sent: number }> {
   const started = Date.now();
-  // Stage 57: stock calls (asset_key stk:...) have their own follow-ups (stocks/followups.ts): their prices come from
-  // the stock market, never from a crypto exchange that might list a token with the same ticker.
-  const { data: rows } = await sb.from("signal_followups").select("*").is("closed_at", null).not("asset_key", "like", "stk:%").order("emitted_at", { ascending: true }).limit(200);
+  const { data: rows } = await sb.from("signal_followups").select("*").is("closed_at", null).order("emitted_at", { ascending: true }).limit(200);
   if (!rows?.length) return { checked: 0, events: 0, sent: 0 };
   // Stage 56: live prices from the exchanges (CoinGecko only as a cached fallback), so a 5-minute schedule does not use up CoinGecko's limits.
   const price = await livePrices(rows.map((r: any) => ({ id: r.coingecko_id as string, symbol: r.symbol as string })), { timeoutMs: Math.min(15_000, budgetMs / 3) });

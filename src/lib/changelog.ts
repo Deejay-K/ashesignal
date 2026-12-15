@@ -6,14 +6,25 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "60",
+    date: "2026-12-15",
+    title: "Smarter engine rules, tested before they go live",
+    items: [
+      "New rules the engine can use: failed breakouts and liquidity sweeps, breakout then retest entries, trading the edges of a range, calls that go with the trend, and a simpler trend read from the 50 EMA only.",
+      "BTC becomes a risk dial instead of an on/off switch: each coin's own chart picks the side, and a call against BTC needs a stronger setup and comes with half the usual leverage. A sharp BTC drop still pauses new longs.",
+      "None of this changes your calls blindly. The Engine Lab backtests every rule on the top 40 coins first, and switches on only the single best one that clearly improves results, at most one change every 2 days. You can follow it on the Engine Lab page.",
+      "Stock calls are removed. AsheSignal is crypto only again.",
+    ],
+  },
+  {
     version: "59",
     date: "2026-12-02",
     title: "Past win rate on every call, and easier menus",
     items: [
-      "Every Confirmed Trade and stock call in Telegram now shows how earlier signals in the same direction went: for example \"58% of past short signals on this 4h chart won (12 trades)\", plus how this app's real earlier calls on that coin ended (won, stopped, expired).",
+      "Every Confirmed Trade in Telegram now shows how earlier signals in the same direction went: for example \"58% of past short signals on this 4h chart won (12 trades)\", plus how this app's real earlier calls on that coin ended (won, stopped, expired).",
       "When there are too few past signals to judge, the call says so instead of showing a misleading percentage.",
       "Coin cards on the website split the engine's record into longs and shorts too.",
-      "New quick links under the menu on every page: Confirmed Trades, Stocks, Today's plan, Track record and My journal, one tap away.",
+      "New quick links under the menu on every page: Confirmed Trades, Today's plan, Track record and My journal, one tap away.",
       "Menus are shorter: the calls come first, Track record leads the More menu, and rarely used pages (Engine performance, Simulator, Engine Lab, System status) are folded under Advanced.",
     ],
   },
@@ -22,31 +33,9 @@ export const RELEASES: Release[] = [
     date: "2026-12-02",
     title: "Signals keep flowing even if the website is down",
     items: [
-      "The engine that finds Confirmed Trades, stock calls and speculative setups, sends them to Telegram, follows them up and grades them now runs on its own machine, separate from the website.",
+      "The engine that finds Confirmed Trades and speculative setups, sends them to Telegram, follows them up and grades them now runs on its own machine, separate from the website.",
       "So if the website is ever down or slow, new calls, follow-ups (entry zone, TP1 to TP3, stop, cancelled), digests and the weekly recap still arrive in Telegram.",
       "The website itself is lighter and faster, because it no longer does the heavy scanning work every 5 minutes.",
-    ],
-  },
-  {
-    version: "57.2",
-    date: "2026-11-30",
-    title: "Live charts for stock calls",
-    items: [
-      "Every stock, ETF, commodity and currency contract now has its own live chart page, like a coin's setup page: candles, moving averages, support and resistance, patterns, and the call's entry zone, targets and stop drawn on it.",
-      "Open it from any card on the Stocks page (tap the name or Live chart), or from the Live chart button under every stock call and follow-up in Telegram.",
-      "The share card on stock calls now says \"stock call\".",
-    ],
-  },
-  {
-    version: "57",
-    date: "2026-11-30",
-    title: "Stock calls: stocks, ETFs, gold and oil",
-    items: [
-      "New Stocks section: calls on the stocks, ETFs, commodities and currencies Binance lists as futures (Binance Futures, TradFi tab), such as Tesla, NVIDIA, the S&P 500, gold, silver and oil. On the website under Trade, then Stocks & commodities.",
-      "Same strict rules as Confirmed Trades, plus one more: new calls only while the real market is open, and none on a Friday afternoon, so a weekend gap cannot jump a fresh trade's stop.",
-      "When crypto is choppy, the site and the bot say so and point you to the stock calls, where the cleaner setups usually are.",
-      "In Telegram, stock calls are off by default. Send /stocks (or Alerts & list, then Stock calls) and tap Turn on. Groups can turn them on for the whole group the same way.",
-      "Every stock call gets the same follow-ups (entry zone, TP1 to TP3, stop, cancelled), is graded in the weekly recap in its own block, and never mixes into the crypto track record.",
     ],
   },
   {

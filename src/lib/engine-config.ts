@@ -4,6 +4,9 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { DEFAULT_GATES, setRuntimeGates, type GateOptions } from "@/lib/ta/analysis";
 
+/** Stage 60: the on/off rules the Engine Lab tests one at a time. */
+export const RULE_SWITCHES = ["lean", "withTrend", "deviation", "retest", "rangeMode"] as const;
+
 export interface EngineConfigRow { key: string; value: Record<string, unknown>; note: string | null; updated_at: string; updated_by: string | null }
 
 let loadedAt = 0;
@@ -27,7 +30,11 @@ export async function ensureEngineConfig(): Promise<Required<GateOptions>> {
 
 export function sanitize(v: Record<string, unknown>): Partial<GateOptions> {
   const out: Partial<GateOptions> = {};
-  const num = (k: keyof GateOptions, lo: number, hi: number) => { const x = Number(v[k]); if (Number.isFinite(x) && x >= lo && x <= hi) out[k] = x; };
+  type NumKey = "band" | "volMin" | "stretchMax" | "tp1Min" | "tp2Min" | "slMinAtr" | "slBufAtr";
+  const num = (k: NumKey, lo: number, hi: number) => { const x = Number(v[k]); if (Number.isFinite(x) && x >= lo && x <= hi) out[k] = x; };
+  // Stage 60: rule switches and BTC's role.
+  for (const k of RULE_SWITCHES) if (typeof v[k] === "boolean") out[k] = v[k] as boolean;
+  if (v.btcMode === "block" || v.btcMode === "dial" || v.btcMode === "off") out.btcMode = v.btcMode;
   num("band", 10, 90); num("volMin", 0, 3); num("stretchMax", 0.5, 6); num("tp1Min", 0.3, 3); num("tp2Min", 0.5, 5); num("slMinAtr", 0.5, 3); num("slBufAtr", 0.1, 1.5);
   return out;
 }

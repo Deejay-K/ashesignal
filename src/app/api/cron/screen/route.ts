@@ -70,7 +70,10 @@ export async function GET(req: Request) {
       const htf = analyses[i + 1] ?? null;
       let record: EngineRecord | null = null;
       if (a.setup?.kind === "confirmed" && !all) record = engineRecord(TFS[i], k.data.candles);
-      const reg = a.setup ? regimeAllows(regime, c.symbol, a.setup.side) : null;
+      // Stage 60: the coin's 30-day move against BTC's (relative strength), for the BTC dial.
+      const c30 = (c as { change30dPct?: number | null }).change30dPct;
+      const rs30 = c30 != null && regime?.btc.change30d != null ? c30 - regime.btc.change30d : null;
+      const reg = a.setup ? regimeAllows(regime, c.symbol, a.setup.side, { rs30 }) : null;
       const ctx = { htf, record, regime: reg };
       const strict = categorize(a, ctx);
       const key = `cg:${c.id}|${TFS[i]}`;
@@ -80,7 +83,7 @@ export async function GET(req: Request) {
       // it (holdCheck). Without this a setup sitting on a threshold flipped in and out on every scan.
       const frozen = before?.category === "confirmed" ? ((before.detail as { setup?: FrozenSetup } | null)?.setup ?? null) : null;
       let hold: HoldResult | null = null;
-      if (frozen) { const fr = regimeAllows(regime, c.symbol, frozen.side); hold = holdCheck({ a, candles: k.data.candles, setup: frozen, since: before!.category_since ?? now, tf: TFS[i], regimeOk: fr.ok, regimeReason: fr.reason }); }
+      if (frozen) { const fr = regimeAllows(regime, c.symbol, frozen.side, { rs30 }); hold = holdCheck({ a, candles: k.data.candles, setup: frozen, since: before!.category_since ?? now, tf: TFS[i], regimeOk: fr.ok, regimeReason: fr.reason }); }
       const held = !!(frozen && hold?.held);
       const ended = !!(frozen && hold && !hold.held);
       // An ended signal drops to watching (or none) for this scan even if the gates pass again: a fresh signal with
@@ -90,6 +93,8 @@ export async function GET(req: Request) {
       const changed = (before?.category ?? "none") !== category;
       const rank = coins.findIndex((x) => x.id === c.id) + 1 || null;
       const htfAligned = a.setup && htf ? !(a.setup.side === "LONG" ? htf.trend.direction === "down" || htf.score <= -15 : htf.trend.direction === "up" || htf.score >= 15) : null;
+      // BTC dial: a trade against BTC that cleared the higher bar goes out at half the usual leverage.
+      if (changed && category === "confirmed" && a.setup && reg?.bandBoost) a.setup.leverage = { ...a.setup.leverage, recommended: Math.max(1, Math.floor(a.setup.leverage.recommended / 2)), rationale: [...a.setup.leverage.rationale, "Against BTC's trend: leverage halved (BTC dial)."] };
       if (changed && category === "confirmed" && a.setup) {
         promoted.push({ coingeckoId: c.id, symbol: c.symbol, name: c.name, timeframe: TFS[i], price: a.price, setup: a.setup, qualifies: strict.qualifies });
         queue.push(queued(c, TFS[i], { setup: a.setup, price: a.price }, "confirmed", strict.qualifies, rank, htfAligned, record));

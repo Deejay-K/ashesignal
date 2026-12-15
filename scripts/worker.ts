@@ -2,7 +2,7 @@
 // Stage 58 - the 5-minute worker, run inside GitHub Actions instead of on Vercel.
 //
 // Before: GitHub Actions called ~20 cron URLs on the Vercel app every 5 minutes, so all the heavy work (screener,
-// stock scan, grading, backtests) ran on Vercel and used up the Hobby plan's 4 hours of CPU a month (the account
+// grading, backtests) ran on Vercel and used up the Hobby plan's 4 hours of CPU a month (the account
 // was paused). Now the same job code runs here, on GitHub's machine (free and unlimited for a public repo), and
 // talks to Supabase and Telegram directly. Vercel only serves the website and the bot's buttons.
 //
@@ -24,7 +24,6 @@ import * as liquidity from "@/app/api/cron/liquidity/route";
 import * as whales from "@/app/api/cron/whales/route";
 import * as screen from "@/app/api/cron/screen/route";
 import * as deliver from "@/app/api/cron/deliver/route";
-import * as stocks from "@/app/api/cron/stocks/route";
 import * as settle from "@/app/api/cron/settle/route";
 import * as announce from "@/app/api/cron/announce/route";
 import * as spec from "@/app/api/cron/spec/route";
@@ -51,7 +50,6 @@ export const STEPS: Step[] = [
   { name: "whales", label: "Whale scan", run: whales.GET },
   { name: "screen", label: "Screener (Confirmed Trades)", run: screen.GET },
   { name: "deliver", label: "Deliver queued signals", run: deliver.GET },
-  { name: "stocks", label: "Stock calls", run: stocks.GET },
   { name: "settle", label: "Grade finished signals", run: settle.GET },
   { name: "announce", label: "Announce the latest update", run: announce.GET },
   { name: "spec", label: "Speculative opportunities", run: spec.GET },

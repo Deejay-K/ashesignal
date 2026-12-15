@@ -10,6 +10,8 @@ import type { Candle, Timeframe } from "@/lib/types";
 import { atr, bollinger, ema, fibonacci, last, macd, normalizedSlope, rsi, sma, volumeProfile, vwap } from "./indicators";
 import { findPivots, supportResistance, trendlines, type Level, type Trendline } from "./levels";
 import { detectPatterns, fmt, type Pattern } from "./patterns";
+import { closedPastSwing, detectDeviation, detectRangeEdge, detectRetest, detectSweep, rangeOf, PA_LABEL, type PaSignal, type RangeInfo } from "./price-action";
+import type { Pivot } from "./levels";
 
 export type Outlook = "strongly bullish" | "bullish" | "neutral" | "bearish" | "strongly bearish";
 export type TradeStyle = "scalp" | "day trade" | "swing" | "position";
@@ -118,10 +120,23 @@ export interface GateOptions {
   slMinAtr?: number;
   /** How far past a support or resistance level a structural stop sits, in ATRs. */
   slBufAtr?: number;
+  // Stage 60: rule switches. Each one is backtested by the Engine Lab against the live rules before it is adopted.
+  /** Fewer inputs: trend from the 50 EMA (side and slope) only; no 20 EMA stack, VWAP or 200 SMA vote; single-candle patterns count only at a key level. */
+  lean?: boolean;
+  /** No conflicting votes: a setup against the chart's own trend needs a close past the last swing and a score 10 points beyond the band. */
+  withTrend?: boolean;
+  /** Failed breakouts and liquidity sweeps count as triggers (trade back into the range, stop beyond the wick). */
+  deviation?: boolean;
+  /** Breakout and retest: a fresh break alone no longer triggers; the retest that holds does (a failed retest arms the other side). */
+  retest?: boolean;
+  /** Range mode: on a trendless chart, fade the range edges and skip the middle half. */
+  rangeMode?: boolean;
+  /** BTC's role: "block" (old: BTC downtrend blocks alt longs), "dial" (BTC raises the bar instead), "off". */
+  btcMode?: "block" | "dial" | "off";
 }
 // Stage 49: the stop distances are now settings, so the Engine Lab can test wider stops on real data before the
 // live rules change. The defaults are the values the engine has always used, so live signals are unchanged.
-export const DEFAULT_GATES: Required<GateOptions> = { band: 35, volMin: 0.8, stretchMax: 2.5, tp1Min: 1, tp2Min: 1.5, slMinAtr: 0.8, slBufAtr: 0.3 };
+export const DEFAULT_GATES: Required<GateOptions> = { band: 35, volMin: 0.8, stretchMax: 2.5, tp1Min: 1, tp2Min: 1.5, slMinAtr: 0.8, slBufAtr: 0.3, lean: false, withTrend: false, deviation: false, retest: false, rangeMode: false, btcMode: "block" };
 
 /** Runtime overrides adopted from the Engine Lab (loaded from engine_config by src/lib/engine-config.ts). */
 let runtimeGates: Partial<GateOptions> = {};
@@ -130,6 +145,7 @@ export function currentGates(): Required<GateOptions> { return { ...DEFAULT_GATE
 
 export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateOptions): TimeframeAnalysis | null {
   if (candles.length < MIN_CANDLES) return null;
+  const g: Required<GateOptions> = { ...currentGates(), ...(gates ?? {}) };
   const closes = candles.map((c) => c.close);
   const vols = candles.map((c) => c.volume);
   const price = last(closes);
@@ -153,13 +169,21 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   const sma200 = s200 ? last(s200) : null;
   const slope50 = normalizedSlope(e50, 10);
   let dir: "up" | "down" | "sideways" = "sideways";
-  if (price > ema20 && ema20 > ema50 && slope50 > 0.0005) dir = "up";
+  if (g.lean) {
+    // Stage 60 lean mode: one moving average decides the trend (price on its side of the 50 EMA, and the 50 EMA sloping).
+    if (price > ema50 && slope50 > 0.0005) dir = "up";
+    else if (price < ema50 && slope50 < -0.0005) dir = "down";
+  } else if (price > ema20 && ema20 > ema50 && slope50 > 0.0005) dir = "up";
   else if (price < ema20 && ema20 < ema50 && slope50 < -0.0005) dir = "down";
-  const strength = Math.min(1, Math.abs(ema20 - ema50) / ema50 / 0.05 + Math.abs(slope50) * 100);
-  if (dir === "up") add("trend", `Price above the 20 EMA (${fmt(ema20)}) which is above the 50 EMA (${fmt(ema50)}), and the 50 EMA is rising - bullish alignment.`, 20 + 15 * strength);
+  const strength = g.lean ? Math.min(1, Math.abs(price - ema50) / ema50 / 0.05 + Math.abs(slope50) * 100) : Math.min(1, Math.abs(ema20 - ema50) / ema50 / 0.05 + Math.abs(slope50) * 100);
+  if (g.lean) {
+    if (dir === "up") add("trend", `Price above the 50 EMA (${fmt(ema50)}) and the 50 EMA is rising - uptrend.`, 20 + 15 * strength);
+    else if (dir === "down") add("trend", `Price below the 50 EMA (${fmt(ema50)}) and the 50 EMA is falling - downtrend.`, -(20 + 15 * strength));
+    else add("trend", `The 50 EMA (${fmt(ema50)}) is flat or price is on the wrong side of it - no clear trend on this timeframe.`, 0);
+  } else if (dir === "up") add("trend", `Price above the 20 EMA (${fmt(ema20)}) which is above the 50 EMA (${fmt(ema50)}), and the 50 EMA is rising - bullish alignment.`, 20 + 15 * strength);
   else if (dir === "down") add("trend", `Price below the 20 EMA (${fmt(ema20)}) which is below the 50 EMA (${fmt(ema50)}), and the 50 EMA is falling - bearish alignment.`, -(20 + 15 * strength));
   else add("trend", `EMAs are intertwined (20: ${fmt(ema20)}, 50: ${fmt(ema50)}) - no clear trend on this timeframe.`, 0);
-  if (sma200 != null) {
+  if (sma200 != null && !g.lean) {
     if (price > sma200) add("trend", `Price is above the 200 SMA (${fmt(sma200)}) - long-term bias is up.`, 10);
     else add("trend", `Price is below the 200 SMA (${fmt(sma200)}) - long-term bias is down.`, -10);
   }
@@ -232,7 +256,7 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   const vp = volumeProfile(recent, 24);
   const poc = vp.poc ? (vp.poc.priceLow + vp.poc.priceHigh) / 2 : null;
   const vwapNow = Number.isFinite(last(vw)) ? last(vw) : null;
-  if (vwapNow != null) {
+  if (vwapNow != null && !g.lean) {
     if (price > vwapNow) add("trend", `Price is above rolling VWAP (${fmt(vwapNow)}) - buyers are in control on average.`, 4);
     else add("trend", `Price is below rolling VWAP (${fmt(vwapNow)}) - sellers are in control on average.`, -4);
   }
@@ -256,7 +280,9 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   if (nearestSup && (price - nearestSup.price) / price < atrPct * 0.7) add("structure", `Price is sitting on support at ${fmt(nearestSup.price)} (${nearestSup.touches} touches).`, 3);
 
   /* ---- patterns ---- */
-  const pats = detectPatterns(candles);
+  // Lean mode: a single-candle pattern is noise on its own; it only counts within 0.7 ATR of a support or resistance.
+  const atKeyLevel = (p: Pattern) => { const at = p.keyLevel ?? price; return levels.some((l) => Math.abs(l.price - at) <= atrNow * 0.7); };
+  const pats = detectPatterns(candles).filter((p) => !g.lean || p.family !== "candlestick" || atKeyLevel(p));
   const confirmedP = pats.filter((p) => p.status === "confirmed");
   const completed = pats.filter((p) => p.status === "completed");
   const forming = pats.filter((p) => p.status === "forming");
@@ -266,6 +292,14 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   for (const p of completed.slice(0, 2)) add("pattern", `${p.name} (completed, target reached): ${p.description}`, (p.bias === "bullish" ? 1 : -1) * 6 * p.confidence);
   for (const p of forming.slice(0, 2)) add("pattern", `${p.name} (forming, unconfirmed): ${p.description}`, (p.bias === "bullish" ? 1 : -1) * 5 * p.confidence);
   for (const p of failed.slice(0, 1)) add("pattern", `${p.name} failed its breakout - a failed ${p.bias} pattern often resolves the other way.`, (p.bias === "bullish" ? -1 : 1) * 6 * p.confidence);
+
+  /* ---- price action (stage 60, each behind its own switch) ---- */
+  const range = g.rangeMode && dir === "sideways" ? rangeOf(price, levels, atrNow) : null;
+  const pa: PaSignal | null =
+    (g.deviation ? detectSweep(candles, pivots, atrNow) ?? detectDeviation(candles, levels, atrNow) : null)
+    ?? (g.retest ? detectRetest(candles, levels, atrNow, v20) : null)
+    ?? (range ? detectRangeEdge(candles, range) : null);
+  if (pa) add("structure", `${PA_LABEL[pa.kind]}: ${pa.note}`, pa.side === "LONG" ? 8 : -8);
 
   /* ---- score ---- */
   const score = clamp(Math.round(reasons.reduce((s, x) => s + x.weight, 0)), -100, 100);
@@ -295,7 +329,7 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   };
 
   /* ---- setup ---- */
-  const { setup, setupReason } = buildSetup({ tf, price, score, dir, atrNow, atrPct, levels, swingHigh, swingLow, rsiNow, volRatio, breakout, confirmedPatterns: confirmedP, completed, forming, ema20, ema50, regime, gates: { ...currentGates(), ...(gates ?? {}) } });
+  const { setup, setupReason } = buildSetup({ tf, price, score, dir, atrNow, atrPct, levels, swingHigh, swingLow, rsiNow, volRatio, breakout, confirmedPatterns: confirmedP, completed, forming, ema20, ema50, regime, gates: g, pa, range, candles, pivots });
 
   const opportunityScore = clamp(Math.round(Math.abs(score) * 0.6 + (setup && setup.kind !== "watch" ? setup.confidence * 0.4 : 0)), 0, 100);
 
@@ -336,17 +370,21 @@ interface SetupInput {
   levels: Level[]; swingHigh: number; swingLow: number; rsiNow: number; volRatio: number;
   breakout: TimeframeAnalysis["breakout"]; confirmedPatterns: Pattern[]; completed: Pattern[]; forming: Pattern[]; ema20: number; ema50: number; regime: string;
   gates: Required<GateOptions>;
+  /** Stage 60 price-action event (only when its switch is on), the range (range mode), candles and pivots. */
+  pa?: PaSignal | null; range?: RangeInfo | null; candles?: Candle[]; pivots?: Pivot[];
 }
 
 function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string } {
   const abs = Math.abs(i.score);
   const issues: string[] = [];
-  if (abs < 15) issues.push("Score is inside the neutral band (-15 to +15): no directional edge on this timeframe yet.");
+  if (abs < 15 && !i.pa) issues.push("Score is inside the neutral band (-15 to +15): no directional edge on this timeframe yet.");
   if (i.atrPct > 0.12) issues.push(`Volatility is extreme (ATR ${(i.atrPct * 100).toFixed(1)}% of price): stops cannot be placed sensibly; treat as untradeable until it calms.`);
   if (i.volRatio < 0.5) issues.push(`Low volume: ${i.volRatio.toFixed(2)}x the 20-period average. No trade until participation returns.`);
 
   // Side: score sign; when neutral, lean with the trend so targets are still meaningful.
-  const side: Setup["side"] = i.score > 0 ? "LONG" : i.score < 0 ? "SHORT" : i.dir === "down" ? "SHORT" : i.dir === "up" ? "LONG" : i.price >= i.ema50 ? "LONG" : "SHORT";
+  // Stage 60: a price-action event (failed breakout, sweep, retest, range edge) decides the side when its switch is on.
+  const side: Setup["side"] = i.pa ? i.pa.side : i.score > 0 ? "LONG" : i.score < 0 ? "SHORT" : i.dir === "down" ? "SHORT" : i.dir === "up" ? "LONG" : i.price >= i.ema50 ? "LONG" : "SHORT";
+  const sideSign = side === "LONG" ? 1 : -1;
   const sups = i.levels.filter((l) => l.kind === "support").sort((a, b) => b.price - a.price);
   const ress = i.levels.filter((l) => l.kind === "resistance").sort((a, b) => a.price - b.price);
   const reasons: string[] = [];
@@ -354,9 +392,26 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
   // ---- Confirmation gates (all must pass; each miss is recorded so the UI can say what is still needed) ----
   // A completed pattern (target already reached) is NOT a trigger: entering there is chasing the move.
   const confirmGaps: string[] = [];
-  const trigger = (side === "LONG" && i.breakout.type === "breakout") || (side === "SHORT" && i.breakout.type === "breakdown") || i.confirmedPatterns.some((p) => (side === "LONG" ? p.bias === "bullish" : p.bias === "bearish"));
-  if (abs < i.gates.band) confirmGaps.push(`Score ${i.score > 0 ? "+" : ""}${i.score} is inside the ±${i.gates.band} confirmation band.`);
-  if (!trigger) confirmGaps.push(side === "LONG" ? "No bullish trigger yet: needs a close above resistance or a confirmed bullish pattern." : "No bearish trigger yet: needs a close below support or a confirmed bearish pattern.");
+  const freshBreak = (side === "LONG" && i.breakout.type === "breakout") || (side === "SHORT" && i.breakout.type === "breakdown");
+  const patternTrigger = i.confirmedPatterns.some((p) => (side === "LONG" ? p.bias === "bullish" : p.bias === "bearish"));
+  const paTrigger = !!i.pa && i.pa.side === side;
+  // Retest mode: a fresh break is not enough on its own; the retest that holds is the trigger.
+  const trigger = (i.gates.retest ? false : freshBreak) || patternTrigger || paTrigger;
+  if (paTrigger) {
+    // A price-action trade can run against a mild score (a failed breakout fades the move that made the score);
+    // it is only refused when the score is beyond the band against it.
+    if (sideSign * i.score < -i.gates.band) confirmGaps.push(`Score ${i.score > 0 ? "+" : ""}${i.score} is beyond the band against this ${side.toLowerCase()}: the ${PA_LABEL[i.pa!.kind].toLowerCase()} is not enough on its own.`);
+    reasons.push(`${PA_LABEL[i.pa!.kind]}: ${i.pa!.note}`);
+  } else if (abs < i.gates.band) confirmGaps.push(`Score ${i.score > 0 ? "+" : ""}${i.score} is inside the ±${i.gates.band} confirmation band.`);
+  if (!trigger) confirmGaps.push(i.gates.retest && freshBreak ? "Fresh breakout: waiting for the retest of the broken level to hold before it counts." : side === "LONG" ? "No bullish trigger yet: needs a close above resistance or a confirmed bullish pattern." : "No bearish trigger yet: needs a close below support or a confirmed bearish pattern.");
+  // No conflicting votes: against the chart's own trend, only a labeled reversal with stricter conditions.
+  if (i.gates.withTrend && i.dir !== "sideways" && (side === "LONG" ? i.dir === "down" : i.dir === "up") && !(i.pa && i.pa.kind !== "retest" && i.pa.kind !== "range-edge")) {
+    const swing = i.candles && i.pivots ? closedPastSwing(i.candles, i.pivots, side) : null;
+    if (swing == null || abs < i.gates.band + 10) confirmGaps.push(`Counter-trend ${side.toLowerCase()} (the chart trends ${i.dir}): a labeled reversal needs a close past the last swing ${side === "LONG" ? "high" : "low"} and a score beyond ±${i.gates.band + 10}.`);
+    else reasons.push(`Labeled reversal: against the ${i.dir}trend, but the close broke the last swing ${side === "LONG" ? "high" : "low"} (${fmt(swing)}) with a score of ${i.score > 0 ? "+" : ""}${i.score}.`);
+  }
+  // Range mode: the middle of a range is a coin flip; only its edges are traded.
+  if (i.gates.rangeMode && i.range && i.range.zone === "middle") confirmGaps.push(`Middle of the ${fmt(i.range.support)} to ${fmt(i.range.resistance)} range (${Math.round(i.range.position * 100)}% up it): range mode only trades the edges.`);
   if (i.volRatio < i.gates.volMin) confirmGaps.push(`Volume ${i.volRatio.toFixed(2)}x average: a confirmation needs at least ${i.gates.volMin}x.`);
   const stretch = Math.abs(i.price - i.ema20) / Math.max(i.atrNow, 1e-12);
   if (stretch > i.gates.stretchMax) confirmGaps.push(`Price is ${stretch.toFixed(1)} ATR from the 20 EMA: overextended, wait for a pullback instead of chasing.`);
@@ -373,11 +428,21 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
   let sl1Reliable = true;
   let sl2Reliable = true;
   const slMin = i.gates.slMinAtr, slBuf = i.gates.slBufAtr;
+  // Stage 60: price-action entries. Reversals (failed breakout, sweep, failed retest) enter near the close with the
+  // stop beyond the wick; a retest enters at the broken level; a range edge enters at the edge.
+  const pa = paTrigger ? i.pa! : null;
+  const paEntry: Setup["entry"] | null = !pa ? null
+    : pa.kind === "retest" ? (side === "LONG" ? { low: pa.level, high: pa.level + i.atrNow * 0.5, mid: pa.level + i.atrNow * 0.25, type: "breakout" } : { low: pa.level - i.atrNow * 0.5, high: pa.level, mid: pa.level - i.atrNow * 0.25, type: "breakout" })
+    : pa.kind === "range-edge" ? (side === "LONG" ? { low: pa.level, high: pa.level + i.atrNow * 0.6, mid: pa.level + i.atrNow * 0.3, type: "pullback" } : { low: pa.level - i.atrNow * 0.6, high: pa.level, mid: pa.level - i.atrNow * 0.3, type: "pullback" })
+    : side === "LONG" ? { low: i.price - i.atrNow * 0.4, high: i.price, mid: i.price - i.atrNow * 0.2, type: "pullback" } : { low: i.price, high: i.price + i.atrNow * 0.4, mid: i.price + i.atrNow * 0.2, type: "pullback" };
+  const paStop: number | null = !pa ? null : pa.kind === "retest" ? (side === "LONG" ? pa.level - i.atrNow * slMin : pa.level + i.atrNow * slMin) : side === "LONG" ? pa.stopAnchor - i.atrNow * slBuf : pa.stopAnchor + i.atrNow * slBuf;
 
   if (side === "LONG") {
     const s1 = sups[0];
     const pullback = s1 && (i.price - s1.price) / i.price < i.atrPct * 2.5;
-    if (i.breakout.type === "breakout" && i.breakout.level) {
+    if (paEntry) {
+      entry = paEntry;
+    } else if (i.breakout.type === "breakout" && i.breakout.level) {
       entry = { low: i.breakout.level, high: i.breakout.level + i.atrNow * 0.5, mid: i.breakout.level + i.atrNow * 0.25, type: "breakout" };
       reasons.push(`Entry on a retest of the broken level ${fmt(i.breakout.level)}.`);
     } else if (pullback && s1) {
@@ -390,7 +455,7 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
     const below = sups.filter((s) => s.price < entry.low);
     // structural stop: under the broken level for breakout entries (a close back below it is the invalidation),
     // else under the nearest support if it is within 2.5 ATR, else a 1.5 ATR stop
-    const structL = entry.type === "breakout" ? entry.low - i.atrNow * slMin : below[0] ? below[0].price - i.atrNow * slBuf : null;
+    const structL = paStop != null ? paStop : entry.type === "breakout" ? entry.low - i.atrNow * slMin : below[0] ? below[0].price - i.atrNow * slBuf : null;
     sl1Reliable = structL != null && entry.low - structL <= i.atrNow * (slMin + 1.7);
     sl1 = sl1Reliable ? Math.min(structL!, entry.low - i.atrNow * slMin) : entry.low - i.atrNow * (slMin + 0.7);
     const struct2L = below.find((b) => b.price - i.atrNow * slBuf < sl1 - i.atrNow * 0.5 && entry.low - b.price <= i.atrNow * (slMin + 3.7));
@@ -409,7 +474,9 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
   } else {
     const r1 = ress[0];
     const pullback = r1 && (r1.price - i.price) / i.price < i.atrPct * 2.5;
-    if (i.breakout.type === "breakdown" && i.breakout.level) {
+    if (paEntry) {
+      entry = paEntry;
+    } else if (i.breakout.type === "breakdown" && i.breakout.level) {
       entry = { low: i.breakout.level - i.atrNow * 0.5, high: i.breakout.level, mid: i.breakout.level - i.atrNow * 0.25, type: "breakout" };
       reasons.push(`Entry on a retest of the broken support ${fmt(i.breakout.level)} from below.`);
     } else if (pullback && r1) {
@@ -420,7 +487,7 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
       reasons.push("No clean rally level nearby - scale in near market with a tight ATR stop.");
     }
     const above = ress.filter((r) => r.price > entry.high);
-    const structS = entry.type === "breakout" ? entry.high + i.atrNow * slMin : above[0] ? above[0].price + i.atrNow * slBuf : null;
+    const structS = paStop != null ? paStop : entry.type === "breakout" ? entry.high + i.atrNow * slMin : above[0] ? above[0].price + i.atrNow * slBuf : null;
     sl1Reliable = structS != null && structS - entry.high <= i.atrNow * (slMin + 1.7);
     sl1 = sl1Reliable ? Math.max(structS!, entry.high + i.atrNow * slMin) : entry.high + i.atrNow * (slMin + 0.7);
     const struct2S = above.find((b) => b.price + i.atrNow * slBuf > sl1 + i.atrNow * 0.5 && b.price - entry.high <= i.atrNow * (slMin + 3.7));

@@ -4,7 +4,9 @@
 // Fills are at the entry mid; it assumes the entry zone was reached within `entryWindow` candles.
 
 import type { Candle, Timeframe } from "@/lib/types";
-import { analyzeTimeframe, type GateOptions } from "./analysis";
+import { analyzeTimeframe, currentGates, type GateOptions } from "./analysis";
+import { btcDaily, btcDial } from "./btc-dial";
+import { sma } from "./indicators";
 import { resample } from "./resample";
 
 const TF_MS: Record<string, number> = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "30m": 1800e3, "1h": 3600e3, "2h": 7200e3, "4h": 14400e3, "12h": 43200e3, "1d": 86400e3, "1w": 604800e3 };
@@ -13,6 +15,8 @@ const NEXT_TF: Record<string, Timeframe> = { "15m": "1h", "30m": "4h", "1h": "4h
 export interface BacktestTrade {
   time: number; side: "LONG" | "SHORT"; kind: string; entry: number; sl1: number; tp1: number; tp2: number; tp3: number;
   outcome: "tp1" | "tp2" | "tp3" | "sl" | "expired" | "no_fill"; r: number; bars: number; mfePct: number; maePct: number;
+  /** Stage 60: BTC's daily structure when the signal fired (only when BTC candles were given). */
+  btc?: "up" | "down" | "sideways";
 }
 export interface BacktestResult {
   timeframe: Timeframe; candles: number; signals: number; filled: number; wins: number; losses: number; expired: number;
@@ -20,10 +24,45 @@ export interface BacktestResult {
   equity: { time: number; r: number }[]; trades: BacktestTrade[]; byKind: Record<string, { n: number; winRate: number | null; avgR: number | null }>;
   /** Stage 59: the same stats split by direction (every filled trade, not only the last 60). */
   bySide: Record<"LONG" | "SHORT", { n: number; winRate: number | null; avgR: number | null }>;
+  /** Stage 60: long and short results split by BTC's daily structure at the time (when BTC candles were given). */
+  byBtc?: Record<string, { n: number; winRate: number | null; avgR: number | null }>;
+  /** Signals the BTC rule held back. */
+  btcSkipped?: number;
   note: string;
 }
 
-export interface BacktestOpts { step?: number; minHistory?: number; maxHold?: number; entryWindow?: number; partial?: boolean; gates?: GateOptions; onlyConfirmed?: boolean; htfFilter?: boolean }
+export interface BacktestOpts {
+  step?: number; minHistory?: number; maxHold?: number; entryWindow?: number; partial?: boolean; gates?: GateOptions; onlyConfirmed?: boolean; htfFilter?: boolean;
+  /** Stage 60: BTC daily candles, so the BTC rule (block, dial or off, from the gates) applies at each signal's time. */
+  btc?: Candle[];
+  /** The coin, so BTC itself is never held back by the BTC rule. */
+  symbol?: string;
+}
+
+/** Stage 60: the BTC verdict at time t (seconds), from BTC daily candles that had closed by then. */
+export function btcAt(btc: Candle[], t: number, coin: Candle[], i: number, side: "LONG" | "SHORT", mode: "block" | "dial" | "off", isBtc: boolean): { ok: boolean; bandBoost: number; structure: "up" | "down" | "sideways" } {
+  const closed = btc.filter((c) => c.time + 86_400 <= t);
+  const d = btcDaily(closed);
+  if (mode === "off" || isBtc || closed.length < 60) return { ok: true, bandBoost: 0, structure: d.structure };
+  // The coin's move over the last 30 days against BTC's (shorter charts use what they have, at least 7 days).
+  const span = Math.min(30 * 86_400, t - coin[0].time);
+  let rs30: number | null = null;
+  if (span >= 7 * 86_400) {
+    const from = coin.slice(0, i + 1).findLast((c) => c.time <= t - span) ?? coin[0];
+    const b0 = closed.findLast((c) => c.time <= t - span), b1 = closed[closed.length - 1];
+    if (b0 && b1) rs30 = ((coin[i].close / from.close) - 1) * 100 - ((b1.close / b0.close) - 1) * 100;
+  }
+  if (mode === "dial") { const v = btcDial({ structure: d.structure, shock: d.shock }, false, side, rs30); return { ok: v.ok, bandBoost: v.bandBoost ?? 0, structure: d.structure }; }
+  // Block (the old rule, approximated: history has no breadth): BTC below its 200-day with the 50 under it blocks alt
+  // longs; BTC above with the 50 over it blocks shorts on coins outperforming BTC.
+  const closes = closed.map((c) => c.close), n = closes.length;
+  const s200 = n >= 200 ? sma(closes, 200)[n - 1] : null, s50 = n >= 50 ? sma(closes, 50)[n - 1] : null;
+  if (s200 == null || s50 == null) return { ok: true, bandBoost: 0, structure: d.structure };
+  const p = closes[n - 1];
+  const down = p < s200 && s50 < s200, up = p > s200 && s50 > s200;
+  const ok = side === "LONG" ? !down : !(up && (rs30 ?? 0) > 0);
+  return { ok, bandBoost: 0, structure: d.structure };
+}
 
 export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = {}): BacktestResult {
   const htfTf = NEXT_TF[tf];
@@ -39,6 +78,10 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
   const entryWindow = opts.entryWindow ?? 8;
   const trades: BacktestTrade[] = [];
   let lastExitIdx = -1;
+  const mode = { ...currentGates(), ...(opts.gates ?? {}) }.btcMode;
+  const band = { ...currentGates(), ...(opts.gates ?? {}) }.band;
+  const isBtc = (opts.symbol ?? "").toUpperCase() === "BTC";
+  let btcSkipped = 0;
   for (let i = minHistory; i < candles.length - 2; i += step) {
     if (i <= lastExitIdx) continue; // one position at a time
     const a = analyzeTimeframe(tf, candles.slice(0, i + 1), opts.gates);
@@ -46,6 +89,12 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
     if (!s || s.kind === "watch") continue;
     if (opts.onlyConfirmed && s.kind !== "confirmed") continue;
     if (!htfOk(i, s.side)) continue;
+    let btcTag: BacktestTrade["btc"];
+    if (opts.btc?.length) {
+      const v = btcAt(opts.btc, candles[i].time, candles, i, s.side, mode, isBtc);
+      btcTag = v.structure;
+      if (!v.ok || (v.bandBoost && s.kind === "confirmed" && Math.abs(a!.score) < band + v.bandBoost)) { btcSkipped++; continue; }
+    }
     const dir = s.side === "LONG" ? 1 : -1;
     // fill: entry zone touched within the window
     let fillIdx = -1;
@@ -55,7 +104,7 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
     }
     const tp = s.takeProfits.map((t) => t.price);
     const sl = s.stopLosses[0].price;
-    const base: Omit<BacktestTrade, "outcome" | "r" | "bars" | "mfePct" | "maePct"> = { time: candles[i].time, side: s.side, kind: s.kind, entry: s.entry.mid, sl1: sl, tp1: tp[0], tp2: tp[1], tp3: tp[2] };
+    const base: Omit<BacktestTrade, "outcome" | "r" | "bars" | "mfePct" | "maePct"> = { time: candles[i].time, side: s.side, kind: s.kind, entry: s.entry.mid, sl1: sl, tp1: tp[0], tp2: tp[1], tp3: tp[2], ...(btcTag ? { btc: btcTag } : {}) };
     if (fillIdx < 0) { trades.push({ ...base, outcome: "no_fill", r: 0, bars: 0, mfePct: 0, maePct: 0 }); continue; }
     const risk = Math.abs(s.entry.mid - sl);
     let mfe = 0, mae = 0, outcome: BacktestTrade["outcome"] = "expired", r = 0, exitIdx = Math.min(candles.length - 1, fillIdx + maxHold);
@@ -92,8 +141,16 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
   for (const k of ["confirmed", "speculative"]) { const ts = filled.filter((t) => t.kind === k); byKind[k] = { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null }; }
   const sideStats = (side: "LONG" | "SHORT") => { const ts = filled.filter((t) => t.side === side); return { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null }; };
   const bySide = { LONG: sideStats("LONG"), SHORT: sideStats("SHORT") };
+  let byBtc: BacktestResult["byBtc"];
+  if (opts.btc?.length) {
+    byBtc = {};
+    for (const side of ["LONG", "SHORT"] as const) for (const b of ["up", "down", "sideways"] as const) {
+      const ts = filled.filter((t) => t.side === side && t.btc === b);
+      byBtc[`${side}|${b}`] = { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null };
+    }
+  }
   return {
-    bySide,
+    bySide, ...(byBtc ? { byBtc, btcSkipped } : {}),
     timeframe: tf, candles: candles.length, signals: trades.length, filled: filled.length, wins, losses, expired,
     winRate: filled.length ? Math.round((wins / filled.length) * 100) : null, avgR: filled.length ? round2(sumR / filled.length) : null,
     expectancyR: filled.length ? round2(sumR / filled.length) : null, profitFactor: grossLoss > 0 ? round2(grossWin / grossLoss) : grossWin > 0 ? 99 : null, maxDrawdownR: round2(dd),

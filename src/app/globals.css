@@ -407,7 +407,7 @@ table tbody tr:hover td { background: rgba(159,176,192,.06); }
 @media (prefers-reduced-motion: reduce) { .rt-track { animation: none; } .rt-window { overflow-x: auto; scrollbar-width: none; } .rt-item[aria-hidden="true"] { display: none; } }
 @media print { .results-ticker { display: none; } }
 
-/* Stage 59: quick links under the header (Confirmed Trades, Stocks, plan, track record, journal) */
+/* Stage 59: quick links under the header (Confirmed Trades, plan, track record, journal) */
 .quick-calls { border-bottom: 1px solid var(--border); }
 .quick-calls-inner { max-width: 80rem; margin: 0 auto; display: flex; gap: 6px; padding: 6px 12px; overflow-x: auto; scrollbar-width: none; }
 .quick-calls-inner::-webkit-scrollbar { display: none; }

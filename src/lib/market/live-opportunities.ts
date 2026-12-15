@@ -52,7 +52,7 @@ export function liveTaCategories(n = 40, venue?: VenueId | null): Promise<Opport
         if (!a) return;
         const htf = analyses[i + 1] ?? null;
         const record = a.setup?.kind === "confirmed" ? engineRecord(TFS[i], k.data.candles) : null;
-        const cat = categorize(a, { htf, record, regime: a.setup ? regimeAllows(regime, c.symbol, a.setup.side) : null });
+        const cat = categorize(a, { htf, record, regime: a.setup ? regimeAllows(regime, c.symbol, a.setup.side, { rs30: (c as { change30dPct?: number | null }).change30dPct != null && regime?.btc.change30d != null ? (c as { change30dPct?: number | null }).change30dPct! - regime.btc.change30d : null }) : null });
         if (cat.category === "none") return;
         const d = detailSnapshot(a, cat, { htf, record });
         const s = a.setup;

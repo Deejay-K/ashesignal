@@ -8,7 +8,6 @@ import { Suspense } from "react";
 // Plain links: no data to load, so it costs nothing to show everywhere.
 const LINKS = [
   { href: "/opportunities?cat=confirmed", match: (p: string, cat: string | null) => p === "/opportunities" && (cat ?? "confirmed") === "confirmed", icon: "✅", label: "Confirmed Trades" },
-  { href: "/stocks", match: (p: string) => p === "/stocks" || p.startsWith("/stocks/"), icon: "📈", label: "Stocks" },
   { href: "/plan", match: (p: string) => p === "/plan", icon: "🗓", label: "Today's plan" },
   { href: "/track-record", match: (p: string) => p.startsWith("/track-record"), icon: "🏆", label: "Track record" },
   { href: "/setups", match: (p: string) => p.startsWith("/setups"), icon: "📓", label: "My journal" },

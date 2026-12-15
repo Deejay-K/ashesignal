@@ -43,8 +43,6 @@ jobs:
       ALCHEMY_API_KEY: ${{ secrets.ALCHEMY_API_KEY }}
       EXCHANGE_KEY_SECRET: ${{ secrets.EXCHANGE_KEY_SECRET }}
       ADMIN_EMAILS: ${{ secrets.ADMIN_EMAILS }}
-      STOCK_EXTRA_SYMBOLS: ${{ secrets.STOCK_EXTRA_SYMBOLS }}
-      BINANCE_FAPI_BASE: ${{ secrets.BINANCE_FAPI_BASE }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -56,5 +54,5 @@ jobs:
         run: npm ci --include=dev --no-audit --no-fund
       - name: Build the worker
         run: npm run worker:build
-      - name: Run every job (screener, stock calls, delivery, follow-ups, grading, digests...)
+      - name: Run every job (screener, delivery, follow-ups, grading, digests...)
         run: npm run worker

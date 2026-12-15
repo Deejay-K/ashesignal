@@ -8,9 +8,16 @@ import type { VariantAgg } from "@/app/api/lab/route";
 import LiveRules from "@/components/LiveRules";
 
 interface ChartRec { assetKey: string; symbol: string; timeframe: string; filled: number; winRate: number | null; expectancyR: number | null; updatedAt: string }
-interface Res { variants: VariantAgg[]; best: ChartRec[]; worst: ChartRec[]; coverage: number; updatedAt: number | null; note?: string }
+interface Res {
+  variants: VariantAgg[]; best: ChartRec[]; worst: ChartRec[]; coverage: number; updatedAt: number | null; note?: string;
+  live?: { lean: boolean; withTrend: boolean; deviation: boolean; retest: boolean; rangeMode: boolean; btcMode: string; tp2Min: number };
+  rulesChangedAt?: number | null; retestedSinceChange?: number; mixed?: boolean;
+  adopt?: { auto: boolean; minCharts: number; minProdTrades: number; minVariantTrades: number; minShareOfProd: number; minGainR: number; maxWinRateDrop: number; minHoursBetween: number };
+  history?: { at: string; by: string | null; note: string | null }[];
+}
 
-const GROUPS: Record<string, string> = { baseline: "Baseline", band: "Score band", targets: "Target minimums", volume: "Volume gate", filters: "Extra filters" };
+const GROUPS: Record<string, string> = { baseline: "Baseline", rules: "Price-action rules (tested one change at a time)", btc: "Bitcoin's role", band: "Score band", targets: "Target minimums", volume: "Volume gate", filters: "Extra filters" };
+const RULE_NAMES: [keyof NonNullable<Res["live"]>, string][] = [["lean", "Fewer inputs (50 EMA trend)"], ["withTrend", "No conflicting votes"], ["deviation", "Failed breakouts and sweeps"], ["retest", "Breakout and retest"], ["rangeMode", "Range mode"]];
 
 export default function LabPage() {
   const [d, setD] = useState<Res | null>(null);
@@ -45,6 +52,21 @@ export default function LabPage() {
             <ul className="list-disc space-y-1 pl-5 text-sm text-fg-2">{verdicts.length ? verdicts.map((v, i) => <li key={i}>{v}</li>) : <li>Fewer than 30 filled trades for production so far; verdicts appear once there is enough data to mean something.</li>}</ul>
             <p className="mt-2 text-xs text-fg-3">Read these as evidence, not proof: past candles, no fees or slippage, one position at a time per chart. A variant needs a clear edge in expectancy with a decent trade count before it is worth shipping.</p>
           </Section>
+          {d.live ? (
+            <Section title="Rules live right now">
+              <div className="flex flex-wrap gap-2 text-xs">
+                {RULE_NAMES.map(([k, label]) => <span key={k} className={`pill ${d.live![k] ? "pill-mint" : "pill-gray"}`}>{d.live![k] ? "✓" : "✗"} {label}</span>)}
+                <span className={`pill ${d.live.btcMode === "dial" ? "pill-mint" : "pill-gray"}`}>BTC: {d.live.btcMode === "dial" ? "risk dial" : d.live.btcMode === "off" ? "ignored" : "switch (old rule)"}</span>
+                <span className={`pill ${d.live.tp2Min >= 2 ? "pill-mint" : "pill-gray"}`}>R:R to TP2: {d.live.tp2Min}+</span>
+              </div>
+              <p className="mt-2 text-xs text-fg-2">
+                {d.adopt?.auto ? `The Lab switches a rule on (or off) by itself only when, over at least ${d.adopt.minCharts} charts re-tested under the current rules, that one change adds at least ${d.adopt.minGainR}R per trade, keeps at least ${Math.round(d.adopt.minShareOfProd * 100)}% of the trades (${d.adopt.minVariantTrades}+), and costs no more than ${d.adopt.maxWinRateDrop} points of win rate. One change at a time, at most every ${d.adopt.minHoursBetween} hours, so each change can be judged on its own.` : "Automatic adoption is off (ENGINE_AUTO_ADOPT=off): the results below are for information only."}
+                {d.rulesChangedAt ? ` Rules last changed ${timeAgo(d.rulesChangedAt)}; ${d.retestedSinceChange ?? 0} of 120 charts re-tested since.` : ""}
+                {d.mixed ? " Until 20 charts are re-tested, the table mixes results from before the last change." : ""}
+              </p>
+              {d.history?.length ? <ul className="mt-2 space-y-1 text-xs text-fg-3">{d.history.slice(0, 5).map((h, i) => <li key={i}>{new Date(h.at).toISOString().slice(0, 16).replace("T", " ")} UTC · {h.by === "engine-lab" ? "Lab" : h.by ?? "owner"}: {h.note}</li>)}</ul> : null}
+            </Section>
+          ) : null}
           <LiveRules betterVariantIds={betterIds} />
           <Section title="Rule variants (pooled across all charts)">
             <div className="table-scroll">

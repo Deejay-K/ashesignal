@@ -20,7 +20,7 @@ export default function LiveRules({ betterVariantIds }: { betterVariantIds: stri
   return (
     <Section title="Live confirmation rules" right={changed.length ? <span className="pill pill-amber">{changed.length} changed from defaults</span> : <span className="pill pill-gray">defaults</span>}>
       <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-5">
-        {Object.keys(c.defaults).map((k) => (
+        {Object.keys(c.defaults).filter((k) => typeof c.defaults[k] === "number").map((k) => (
           <label key={k} className="text-fg-3">{LABELS[k] ?? k}
             <input className="num" value={draft[k] ?? ""} disabled={!c.canEdit} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
             <span className="block text-[10px]">default {c.defaults[k]}{c.live[k] !== c.defaults[k] ? ` · live ${c.live[k]}` : ""}</span>
@@ -31,7 +31,7 @@ export default function LiveRules({ betterVariantIds }: { betterVariantIds: stri
         <div className="mt-2 space-y-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <input className="flex-1" placeholder="Why (goes into the history)" value={note} onChange={(e) => setNote(e.target.value)} />
-            <button className="btn" onClick={() => post({ gates: Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, Number(v)])), note })}>Apply custom values</button>
+            <button className="btn" onClick={() => post({ gates: { ...c.live, ...Object.fromEntries(Object.entries(draft).filter(([k]) => typeof c.defaults[k] === "number").map(([k, v]) => [k, Number(v)])) }, note })}>Apply custom values</button>
             <button className="btn-ghost" onClick={() => post({ reset: true })}>Reset to defaults</button>
           </div>
           {betterVariantIds.length ? (

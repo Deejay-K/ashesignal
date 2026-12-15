@@ -14,9 +14,8 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: "trade", label: "Trade", icon: "◆", href: "/opportunities",
     items: [
-      // Stage 59: the calls first (crypto, then stocks), then the plan; research tools below.
+      // Stage 59: the calls first, then the plan; research tools below.
       { section: "Calls", href: "/opportunities", label: "Trading Discovery", hint: "Confirmed Trades, Watching, Speculative, Spot" },
-      { section: "Calls", href: "/stocks", label: "Stocks & commodities", hint: "Binance stock, ETF, gold and oil futures calls" },
       { section: "Calls", href: "/plan", label: "Today's plan", hint: "What to do today, in order" },
       { section: "Research", href: "/movers", label: "Market movers", hint: "Gainers, losers, volume, new confirmations" },
       { section: "Research", href: "/screener", label: "Screener", hint: "Top 100 by any metric" },

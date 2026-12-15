@@ -1,6 +1,6 @@
 // Category logic for the trading discovery hub. Pure functions over engine output.
 
-import type { TimeframeAnalysis } from "@/lib/ta/analysis";
+import { currentGates, type TimeframeAnalysis } from "@/lib/ta/analysis";
 import { fmtUsd } from "@/lib/format";
 
 export type Category = "confirmed" | "watching" | "none";
@@ -16,7 +16,7 @@ export interface CategorizeContext {
   /** Backtest record of the engine on this coin/timeframe; weak records demote to watching. */
   record?: EngineRecord | null;
   /** Market regime verdict for this symbol/side (from regimeAllows). */
-  regime?: { ok: boolean; reason: string | null } | null;
+  regime?: { ok: boolean; reason: string | null; /** Stage 60 BTC dial: extra score points needed against BTC. */ bandBoost?: number; note?: string | null } | null;
 }
 
 export const RECORD_MIN_TRADES = 8;
@@ -40,9 +40,13 @@ export function categorize(a: TimeframeAnalysis, ctx: CategorizeContext = {}): {
     if ((r.winRate ?? 0) < RECORD_MIN_WINRATE || (r.expectancyR ?? 0) <= 0) return `The engine's recent record on this chart is weak: ${r.winRate ?? 0}% winners over ${r.n} signals, ${r.expectancyR ?? 0}R per trade. Not confirmed until the record improves.`;
     return null;
   })();
-  const regGap = s && s.kind === "confirmed" && ctx.regime && !ctx.regime.ok ? ctx.regime.reason : null;
+  const band = currentGates().band;
+  const boost = s && s.kind === "confirmed" && ctx.regime?.ok ? ctx.regime.bandBoost ?? 0 : 0;
+  const dialGap = boost && Math.abs(a.score) < band + boost ? `${ctx.regime?.note?.replace(/: this .*$/, "") ?? "Against BTC's trend"}: a ${s!.side.toLowerCase()} against BTC needs a score beyond ±${band + boost} (it is ${a.score > 0 ? "+" : ""}${a.score}).` : null;
+  const regGap = s && s.kind === "confirmed" && ctx.regime && !ctx.regime.ok ? ctx.regime.reason : dialGap;
   if (s && s.kind === "confirmed" && !htfGap && !recGap && !regGap) {
-    qualifies.push(`Score ${a.score > 0 ? "+" : ""}${a.score} (${a.outlook}) is beyond the ±35 confirmation band.`);
+    qualifies.push(`Score ${a.score > 0 ? "+" : ""}${a.score} (${a.outlook}) is beyond the ±${band} confirmation band.`);
+    if (ctx.regime?.note) qualifies.push(ctx.regime.note);
     if (a.breakout.type) qualifies.push(`Level ${a.breakout.type}: ${a.breakout.note}`);
     for (const p of a.patterns.confirmed.slice(0, 2)) qualifies.push(`Confirmed ${p.bias} pattern: ${p.name} (${Math.round(p.confidence * 100)}%).`);
     if (a.trend.direction !== "sideways") qualifies.push(`Trend confirmation: ${a.trend.direction} on the EMA stack${a.trend.sma200 != null ? `, price ${a.price > a.trend.sma200 ? "above" : "below"} the 200 SMA` : ""}.`);
@@ -53,7 +57,7 @@ export function categorize(a: TimeframeAnalysis, ctx: CategorizeContext = {}): {
     else if (ctx.record) qualifies.push(`Engine record on this chart: only ${ctx.record.n} recent signals (not enough to grade).`);
     return { category: "confirmed", reasons: qualifies, watch: [], qualifies };
   }
-  if (regGap) watch.push({ what: "Setup qualifies, market regime does not", why: regGap, needs: "A regime change (BTC trend or breadth) or a BTC setup instead of an altcoin." });
+  if (regGap) watch.push({ what: dialGap ? "Setup qualifies, but not by enough against BTC" : "Setup qualifies, market regime does not", why: regGap, needs: dialGap ? `A score beyond ±${band + boost}, BTC's daily structure turning, or this coin decoupling from BTC.` : "A regime change (BTC trend or breadth) or a BTC setup instead of an altcoin." });
   if (htfGap) watch.push({ what: `Confirmed on ${a.timeframe} but against the higher timeframe`, why: htfGap, needs: `${ctx.htf!.timeframe} turning ${s!.side === "LONG" ? "up" : "down"} (or at least neutral) while this setup holds.` });
   if (recGap) watch.push({ what: "Setup qualifies, engine record here does not", why: recGap, needs: `At least ${RECORD_MIN_WINRATE}% winners and positive expectancy over the last ${RECORD_MIN_TRADES}+ signals on this chart.` });
   if (s && s.kind === "speculative" && s.quality.confirmGaps.length) {
