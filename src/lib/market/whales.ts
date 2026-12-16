@@ -2,7 +2,7 @@
 // EVM via Alchemy asset transfers (needs ALCHEMY_API_KEY), Solana via Helius (HELIUS_API_KEY).
 // Exchange-wallet labelling is heuristic (a small list of well-known hot wallets).
 
-import { ALCHEMY_ENABLED, ALCHEMY_NETWORKS } from "@/lib/providers/alchemy";
+import { ALCHEMY_ENABLED, ALCHEMY_NETWORKS, alchemyRpc } from "@/lib/providers/alchemy";
 import { HELIUS_ENABLED } from "@/lib/providers/helius";
 
 export interface WhaleTransfer {
@@ -45,11 +45,11 @@ export async function whaleWatch(chain: string, tokenAddress: string, priceUsd: 
   let transfers: WhaleTransfer[] = [];
   if (ALCHEMY_NETWORKS[chain]) {
     if (!ALCHEMY_ENABLED()) return empty("ALCHEMY_API_KEY not set - EVM whale watch disabled.");
-    const net = ALCHEMY_NETWORKS[chain];
-    const res = await fetch(`https://${net.sub}.g.alchemy.com/v2/${process.env.ALCHEMY_API_KEY}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "alchemy_getAssetTransfers", params: [{ fromBlock: "0x0", toBlock: "latest", contractAddresses: [tokenAddress], category: ["erc20"], withMetadata: true, excludeZeroValue: true, maxCount: "0x3e8", order: "desc" }] }), cache: "no-store" });
-    if (!res.ok) return empty(`Alchemy HTTP ${res.status}`);
-    const j = (await res.json()) as { result?: { transfers: any[] }; error?: { message: string } };
-    if (j.error) return empty(`Alchemy: ${j.error.message}`);
+    // Stage 60.2: through the shared Alchemy limiter (retries "too many requests" instead of giving up).
+    let j: { result?: { transfers: any[] } }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    try {
+      j = { result: await alchemyRpc<{ transfers: any[] }>(chain, "alchemy_getAssetTransfers", [{ fromBlock: "0x0", toBlock: "latest", contractAddresses: [tokenAddress], category: ["erc20"], withMetadata: true, excludeZeroValue: true, maxCount: "0x3e8", order: "desc" }], 60_000) }; // eslint-disable-line @typescript-eslint/no-explicit-any
+    } catch (e) { return empty(`Alchemy: ${e instanceof Error ? e.message : String(e)}`); }
     transfers = (j.result?.transfers ?? []).map((t) => ({ hash: t.hash, timestamp: t.metadata?.blockTimestamp ?? null, from: t.from, to: t.to, amount: t.value ?? 0, valueUsd: (t.value ?? 0) * priceUsd, kind: "wallet_to_wallet" as const }));
   } else if (chain === "solana") {
     if (!HELIUS_ENABLED()) return empty("HELIUS_API_KEY not set - Solana whale watch disabled.");
