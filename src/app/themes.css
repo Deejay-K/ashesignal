@@ -47,6 +47,10 @@ table th { background: var(--head); color: var(--fg-2); border-bottom: 1px solid
 table tbody tr:nth-child(even) td { background: rgba(var(--tint), .07); }
 table tbody tr:hover td { background: rgba(var(--tint), .14); }
 
+/* The price chart is a table inside: keep the app's table look (stripes, hover, borders) out of it */
+.tv-lightweight-charts table { min-width: 0; background: transparent !important; }
+.tv-lightweight-charts table tr td { background: transparent !important; border: 0 !important; padding: 0 !important; }
+
 /* Controls */
 input, select, textarea { background: var(--field); border: 1px solid var(--border); border-radius: var(--r-ctl); color: var(--fg); }
 /* Checkboxes sit next to their label (the full-width input rule used to push them apart) */
@@ -190,3 +194,4 @@ input::placeholder { color: var(--fg-3); opacity: 1; }
   :root[data-theme="retro95"] ::-webkit-scrollbar-thumb { background: #c3c3c3; border-radius: 0; box-shadow: var(--up3d); }
 }
 @media (prefers-reduced-motion: reduce) { :root[data-theme="terminal"] main h1::after { animation: none; } }
+:root[data-theme="retro95"] .chart-well { background: #fff; }

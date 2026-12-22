@@ -189,7 +189,7 @@ export default function AnalysisPanel({ asset, defaultTf = "4h", title }: { asse
           <button className="btn-ghost shrink-0 squixi-btn" aria-label="Ask SquixiMutation to explain this trade" title="SquixiMutation explains this trade: entry, every target, the stop and what to do"
             onClick={() => squixiSay(analysis ? setupBriefing({ symbol: asset.symbol ?? asset.id ?? "This coin", id: asset.id ?? null, tf, price: analysis.price, setup: analysis.setup, outlook: analysis.outlook, score: analysis.score, venue: currentVenue() }) : { kind: "info", title: "One moment", text: "The chart is still loading. Tap me again in a second and I will explain the trade." })}>🦑</button>
         </div>
-        {loading && !candles.length ? <div className="h-[300px] animate-pulse rounded-lg bg-bg-3 sm:h-[420px]" /> : candles.length ? <PriceChart candles={candles} analysis={analysis} overlays={overlays} visiblePatterns={visible ?? undefined} /> : <Empty>{err ?? "No chart data for this timeframe."}</Empty>}
+        {loading && !candles.length ? <div className="h-[300px] animate-pulse rounded-lg bg-bg-3 sm:h-[420px]" /> : candles.length ? <PriceChart symbol={asset.symbol} candles={candles} analysis={analysis} overlays={overlays} visiblePatterns={visible ?? undefined} /> : <Empty>{err ?? "No chart data for this timeframe."}</Empty>}
         {meta?.note ? <p className="mt-2 text-xs text-amber">{meta.note}</p> : null}
         {analysis && overlays.patterns ? <PatternToggles a={analysis} visible={visible ?? defaultVisiblePatterns(analysis)} onToggle={togglePattern} onAll={(on) => setVisible(on ? analysis.patterns.all.map((p) => p.id) : [])} /> : null}
       </Section>

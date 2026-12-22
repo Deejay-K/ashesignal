@@ -16,6 +16,7 @@ export const RELEASES: Release[] = [
       "Small grey text is brighter and easier to read in every theme.",
       "The theme picker on the Account page shows a small live preview of each theme.",
       "Fixed: checkboxes now sit right next to their label.",
+      "Fixed: the PNG button on price charts did nothing. It now saves the chart as an image, with the coin name on it.",
     ],
   },
   {

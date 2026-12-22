@@ -50,8 +50,10 @@ export default function PriceChart({
   overlays = { ema20: true, ema50: true, levels: true, setup: true, patterns: true },
   visiblePatterns,
   height = 420,
+  symbol,
 }: {
   candles: Candle[];
+  symbol?: string;
   analysis?: TimeframeAnalysis | null;
   overlays?: ChartOverlays;
   visiblePatterns?: string[];
@@ -205,6 +207,8 @@ export default function PriceChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rebuildKey]);
 
+  const [saved, setSaved] = useState<string | null>(null);
+  const say = (t: string) => { setSaved(t); setTimeout(() => setSaved(null), 2500); };
   const exportPng = () => {
     const chart = chartRef.current;
     if (!chart) return;
@@ -218,16 +222,26 @@ export default function PriceChart({
     ctx.drawImage(src, 0, 0);
     ctx.fillStyle = palette().fg3;
     ctx.font = "12px ui-monospace, monospace";
-    ctx.fillText(`AsheSignal${analysis ? ` · ${analysis.timeframe} · score ${analysis.score > 0 ? "+" : ""}${analysis.score}` : ""} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · not financial advice`, 8, out.height - 10);
-    const a = document.createElement("a");
-    a.href = out.toDataURL("image/png");
-    a.download = `ashesignal-${analysis?.timeframe ?? "chart"}-${Date.now()}.png`;
-    a.click();
+    ctx.fillText(`AsheSignal${symbol ? ` · ${symbol}` : ""}${analysis ? ` · ${analysis.timeframe} · score ${analysis.score > 0 ? "+" : ""}${analysis.score}` : ""} · ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC · not financial advice`, 8, out.height - 10);
+    // A blob link inside the page: some browsers ignore a click on a very long data link or on a link outside the page.
+    out.toBlob((blob) => {
+      if (!blob) return say("Could not save");
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = ["ashesignal", symbol?.replace(/[^\w-]/g, ""), analysis?.timeframe, new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")].filter(Boolean).join("-") + ".png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+      say("Saved");
+    }, "image/png");
   };
   return (
     <div className="relative">
-      <div ref={ref} style={{ height }} className="w-full" />
-      <button onClick={exportPng} className="btn-ghost absolute left-2 top-2 !py-1 text-[11px] opacity-70 hover:opacity-100" title="Download this chart as an image">PNG</button>
+      {/* The chart's own layers have z-index 1 and 2 and used to cover the button, so clicks never reached it. */}
+      <div ref={ref} style={{ height }} className="chart-well isolate w-full" />
+      <button type="button" onClick={exportPng} className="btn-ghost absolute left-2 top-2 z-10 !py-1 text-[11px]" title="Download this chart as an image">{saved ?? "Save PNG"}</button>
     </div>
   );
 }
