@@ -21,3 +21,13 @@ export function resample(c: Candle[], bucketMs: number): Candle[] {
   return out;
 }
 
+
+/**
+ * Stage 61: only candles that have finished. Exchanges return the running candle as the last one, and a "close above the
+ * level" that is judged mid-candle can be gone when the candle really closes. New calls are judged on closed candles
+ * only, the same way the backtests judge them.
+ */
+export function closedCandles(candles: Candle[], tfMs: number, now = Date.now()): Candle[] {
+  const last = candles[candles.length - 1];
+  return last && last.time * 1000 + tfMs > now ? candles.slice(0, -1) : candles;
+}

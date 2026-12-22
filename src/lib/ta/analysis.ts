@@ -133,10 +133,21 @@ export interface GateOptions {
   rangeMode?: boolean;
   /** BTC's role: "block" (old: BTC downtrend blocks alt longs), "dial" (BTC raises the bar instead), "off". */
   btcMode?: "block" | "dial" | "off";
+  /**
+   * Stage 61: which rule book makes a Confirmed Trade.
+   *   "trend"    the trend plan: 4h and 1d only, right side of the 200 SMA, price at least `trendStretch` ATR from the
+   *              20 EMA in the trade's direction, entry near price, stop 2.5 ATR, targets 2 / 3.5 / 6 ATR.
+   *   "classic"  the rules up to stage 60 (break or pattern trigger, level-based stop about 1.3 ATR away).
+   */
+  plan?: "trend" | "classic";
+  /** Trend plan: how far price must have moved from the 20 EMA, in ATRs, in the trade's direction. */
+  trendStretch?: number;
 }
+/** Stage 61: the trend plan's distances, in ATRs, and the timeframes it trades. Measured on five years of real candles (docs/SETUP.md, section 64). */
+export const TREND_PLAN = { stop: 2.5, stop2: 3.5, tp: [2, 3.5, 6], zone: 0.25, tfs: ["4h", "1d"] as string[] } as const;
 // Stage 49: the stop distances are now settings, so the Engine Lab can test wider stops on real data before the
 // live rules change. The defaults are the values the engine has always used, so live signals are unchanged.
-export const DEFAULT_GATES: Required<GateOptions> = { band: 35, volMin: 0.8, stretchMax: 2.5, tp1Min: 1, tp2Min: 1.5, slMinAtr: 0.8, slBufAtr: 0.3, lean: false, withTrend: false, deviation: false, retest: false, rangeMode: false, btcMode: "block" };
+export const DEFAULT_GATES: Required<GateOptions> = { band: 35, volMin: 0.8, stretchMax: 2.5, tp1Min: 1, tp2Min: 1.5, slMinAtr: 0.8, slBufAtr: 0.3, lean: false, withTrend: false, deviation: false, retest: false, rangeMode: false, btcMode: "block", plan: "trend", trendStretch: 2 };
 
 /** Runtime overrides adopted from the Engine Lab (loaded from engine_config by src/lib/engine-config.ts). */
 let runtimeGates: Partial<GateOptions> = {};
@@ -329,7 +340,7 @@ export function analyzeTimeframe(tf: Timeframe, candles: Candle[], gates?: GateO
   };
 
   /* ---- setup ---- */
-  const { setup, setupReason } = buildSetup({ tf, price, score, dir, atrNow, atrPct, levels, swingHigh, swingLow, rsiNow, volRatio, breakout, confirmedPatterns: confirmedP, completed, forming, ema20, ema50, regime, gates: g, pa, range, candles, pivots });
+  const { setup, setupReason } = buildSetup({ tf, price, score, dir, atrNow, atrPct, levels, swingHigh, swingLow, rsiNow, volRatio, breakout, confirmedPatterns: confirmedP, completed, forming, ema20, ema50, regime, gates: g, pa, range, candles, pivots, sma200 });
 
   const opportunityScore = clamp(Math.round(Math.abs(score) * 0.6 + (setup && setup.kind !== "watch" ? setup.confidence * 0.4 : 0)), 0, 100);
 
@@ -372,6 +383,7 @@ interface SetupInput {
   gates: Required<GateOptions>;
   /** Stage 60 price-action event (only when its switch is on), the range (range mode), candles and pivots. */
   pa?: PaSignal | null; range?: RangeInfo | null; candles?: Candle[]; pivots?: Pivot[];
+  sma200?: number | null;
 }
 
 function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string } {
@@ -420,6 +432,10 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
   if (i.regime === "expanded") confirmGaps.push("Volatility regime is expanded (Bollinger width in its top 15%): stops get hit by noise; wait for it to settle.");
   let kind: Setup["kind"] = confirmGaps.length ? "speculative" : "confirmed";
   reasons.push(kind === "confirmed" ? "Confirmed: strong score, a trigger in the trade direction, healthy volume, not overextended." : "Speculative: directional bias, but not every confirmation gate passes yet - size smaller or wait.");
+
+  // Stage 61: the trend plan decides what is Confirmed. Everything else stays a speculative idea with the old levels.
+  const trendGaps = i.gates.plan === "trend" ? trendPlanGaps(i, side) : null;
+  if (trendGaps && !trendGaps.length && !issues.length) return trendSetup(i, side);
 
   let entry: Setup["entry"];
   let sl1: number;
@@ -530,6 +546,12 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
   if (kind === "confirmed" && takeProfits[0].rr < i.gates.tp1Min) { confirmGaps.push(`TP1 pays ${takeProfits[0].rr}R: a confirmation needs at least ${i.gates.tp1Min}R to the first target.`); kind = "speculative"; }
   if (kind === "confirmed" && rr2 < i.gates.tp2Min) { confirmGaps.push(`TP2 pays ${rr2}R: a confirmation needs at least ${i.gates.tp2Min}R to the second target.`); kind = "speculative"; }
   if (kind === "confirmed" && !sl1Reliable) { confirmGaps.push("No structural level for the stop (ATR stop only): confirmations need a level-based stop."); kind = "speculative"; }
+  if (trendGaps) {
+    // Not a trend-plan trade: say which of its rules is missing instead of the old gates.
+    confirmGaps.splice(0, confirmGaps.length, ...trendGaps);
+    kind = "speculative";
+    reasons[reasons.findIndex((x) => /^(Confirmed|Speculative): /.test(x))] = "Speculative: directional bias, but not every rule of the trend plan passes - size smaller or wait.";
+  }
   if (issues.length) kind = "watch";
 
   const stopLosses = [
@@ -561,6 +583,52 @@ function buildSetup(i: SetupInput): { setup: Setup | null; setupReason: string }
     },
     setupReason: issues.join(" "),
   };
+}
+
+/** Pure: which trend-plan rules this chart still misses (empty = a Confirmed Trade). */
+function trendPlanGaps(i: SetupInput, side: Setup["side"]): string[] {
+  const long = side === "LONG", sign = long ? 1 : -1;
+  const gaps: string[] = [];
+  if (!TREND_PLAN.tfs.includes(i.tf)) gaps.push(`${i.tf} setups are not sent as Confirmed: on five years of real prices they lost money after trading costs. Confirmed Trades come from 4h and 1d.`);
+  if (sign * i.score < i.gates.band) gaps.push(`Score ${i.score > 0 ? "+" : ""}${i.score} is inside the ±${i.gates.band} confirmation band.`);
+  if (i.sma200 == null) gaps.push("Fewer than 200 candles of history: the long-term trend cannot be read yet.");
+  else if (long ? i.price <= i.sma200 : i.price >= i.sma200) gaps.push(`Price is ${long ? "below" : "above"} the 200 SMA (${fmt(i.sma200)}): a ${side.toLowerCase()} would go against the long-term trend.`);
+  const stretch = (sign * (i.price - i.ema20)) / Math.max(i.atrNow, 1e-12);
+  if (stretch < i.gates.trendStretch) gaps.push(`The move is not strong enough yet: price is ${stretch.toFixed(1)} ATR ${long ? "above" : "below"} the 20 EMA, the trend plan needs ${i.gates.trendStretch}.`);
+  return gaps;
+}
+
+/** Stage 61: a Confirmed Trade under the trend plan. Every level is a fixed number of ATRs from the current price. */
+function trendSetup(i: SetupInput, side: Setup["side"]): { setup: Setup; setupReason: string } {
+  const long = side === "LONG", sign = long ? 1 : -1, A = i.atrNow, p = i.price;
+  const at = (n: number) => p + sign * n * A;
+  const entry: Setup["entry"] = { low: p - TREND_PLAN.zone * A, high: p + TREND_PLAN.zone * A, mid: p, type: "market" };
+  const sl1 = at(-TREND_PLAN.stop), sl2 = at(-TREND_PLAN.stop2);
+  const takeProfits = TREND_PLAN.tp.map((n, k) => ({ label: `TP${k + 1}`, price: Math.max(at(n), p * 0.02), basis: `${n} ATR from entry (one ATR = one average candle)`, rr: round2(n / TREND_PLAN.stop), reliable: true }));
+  const pct = (x: number) => round2(((x - p) / p) * 100);
+  const stopLosses = [
+    { label: "SL1", price: sl1, basis: `${TREND_PLAN.stop} ATR ${long ? "below" : "above"} entry: outside normal candle noise`, pctFromEntry: pct(sl1), reliable: true },
+    { label: "SL2", price: sl2, basis: `${TREND_PLAN.stop2} ATR ${long ? "below" : "above"} entry`, pctFromEntry: pct(sl2), reliable: true },
+  ];
+  const stretch = (sign * (p - i.ema20)) / Math.max(A, 1e-12);
+  const rr2 = takeProfits[1].rr;
+  let confidence = 50 + Math.min(35, Math.abs(i.score) * 0.5);
+  if (i.volRatio >= 1.5) confidence += 5;
+  confidence = clamp(Math.round(confidence), 20, 90);
+  const { holdingPeriod, holdingReason } = holding(i.tf, i.atrPct, rr2 * 1.7);
+  const setup: Setup = {
+    side, kind: "confirmed", quality: { tradeable: true, issues: [], confirmGaps: [] }, entry, takeProfits, stopLosses, riskRewardTp2: rr2,
+    leverage: adviseLeverage({ entry: p, sl1, sl2, kind: "confirmed", atrPct: i.atrPct, regime: i.regime, tf: i.tf, confidence }),
+    confidence, style: styleFor(i.tf), holdingPeriod, holdingReason,
+    invalidation: [`Price reaching ${fmt(sl1)} ends the trade. The stop is wide on purpose: do not tighten it before TP1.`],
+    reasons: [
+      `Confirmed by the trend plan: a strong ${i.tf} move ${long ? "above" : "below"} the 200 SMA (${fmt(i.sma200!)}), ${stretch.toFixed(1)} ATR from the 20 EMA, score ${i.score > 0 ? "+" : ""}${i.score}.`,
+      "Entry near the current price: this plan follows strength instead of waiting for a pullback.",
+    ],
+    exitEarlyIf: ["Nothing before TP1 or the stop: the plan was tested without early exits."],
+    takeProfitWhen: ["Take 30% at TP1 and move the stop to your entry.", "Take 30% at TP2.", "Close the last 40% at TP3."],
+  };
+  return { setup, setupReason: "" };
 }
 
 function styleFor(tf: Timeframe): TradeStyle {

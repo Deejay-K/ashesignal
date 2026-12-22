@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Section } from "@/components/ui";
 
 interface Cfg { defaults: Record<string, number>; live: Record<string, number>; history: { id: number; value: Record<string, number>; note: string | null; changed_at: string; changed_by: string | null }[]; canEdit: boolean; adminConfigured: boolean; variants: { id: string; label: string; gates: Record<string, number>; htfFilter: boolean }[] }
-const LABELS: Record<string, string> = { band: "Score band (±)", volMin: "Min volume ratio", stretchMax: "Max ATR from 20 EMA", tp1Min: "Min TP1 (R)", tp2Min: "Min TP2 (R)" };
+const LABELS: Record<string, string> = { band: "Score band (±)", volMin: "Min volume ratio", stretchMax: "Max ATR from 20 EMA", tp1Min: "Min TP1 (R)", tp2Min: "Min TP2 (R)", trendStretch: "Trend: min ATR from 20 EMA", slMinAtr: "Classic: stop distance (ATR)", slBufAtr: "Classic: stop buffer (ATR)" };
 
 /** Shows the live confirmation thresholds and lets the deployment owner adopt a lab variant or custom values. */
 export default function LiveRules({ betterVariantIds }: { betterVariantIds: string[] }) {

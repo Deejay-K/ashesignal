@@ -11,6 +11,9 @@ export default function ThemeFavicon() {
   useEffect(() => {
     const paint = () => {
       const p = palette();
+      // The phone's status bar follows the theme's header bar.
+      const bar = getComputedStyle(document.documentElement).getPropertyValue("--bar").trim();
+      if (bar) document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((m) => { m.content = bar; });
       const bg2 = getComputedStyle(document.documentElement).getPropertyValue("--bg-2").trim() || p.bg;
       const href = `data:image/svg+xml,${encodeURIComponent(logoSvg({ bg: p.bg, tile: bg2, accent: p.mint }))}`;
       let link = document.querySelector<HTMLLinkElement>('link[data-theme-icon="1"]');

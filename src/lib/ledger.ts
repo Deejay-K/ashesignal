@@ -30,6 +30,11 @@ export interface LedgerSignal {
 }
 export interface Grade { outcome: Outcome; r: number | null; fill_at: string | null; exit_at: string | null; note: string }
 
+/** Stage 61: the first price inside the entry zone that a candle opening at `open` offers. */
+export function fillPrice(z: { side: "LONG" | "SHORT"; entry_low: number; entry_high: number }, open: number): number {
+  return Math.min(z.entry_high, Math.max(z.entry_low, open));
+}
+
 /**
  * Grade one signal from candles. Pass 1h candles for every timeframe (finer candles see the real order of events);
  * the timeframe only sets how long a trade may stay open. Returns null while the trade is still open.
@@ -38,6 +43,9 @@ export interface Grade { outcome: Outcome; r: number | null; fill_at: string | n
  * - Entry: the first candle whose range touches the entry zone fills the trade, within FILL_WINDOW_HOURS.
  * - A candle that reaches the stop before any fill: if it started on the entry side of the zone it went through the
  *   zone on the way, so it is a fill and a stop (-1R). If it gapped past the zone without trading in it: no_fill.
+ * - Stage 61: the fill is the first price the market really offered inside the zone (the candle's open when it starts in
+ *   the zone, else the zone edge price came through). It used to be the middle of the zone, which is better than what
+ *   anyone who bought at the first touch got, and made results read about 0.1R per trade too good.
  * - After entry, within one candle the stop is checked before the targets.
  * - R per leg: (target - entry) / (entry - stop), weighted by LEG. After TP1 the stop is at break-even (0R).
  * - Expired: still open after maxCandlesAfterFill candles of the signal's timeframe; the rest closes at the last close.
@@ -49,11 +57,11 @@ export function gradeSignal(sig: LedgerSignal, candles: Candle[], o: { now?: num
   const created = Math.floor(Date.parse(sig.created_at) / 1000);
   const span = TF_SECONDS[sig.timeframe] ?? 3600;
   const step = o.candleSeconds ?? span;
-  const mid = sig.entry_mid, risk = Math.abs(mid - sig.sl1);
+  let mid = sig.entry_mid, risk = Math.abs(mid - sig.sl1); // both move to the real fill once the trade fills
   const fail = (note: string): Grade => ({ outcome: "unknown", r: null, fill_at: null, exit_at: null, note });
   if (!(risk > 0) || !Number.isFinite(risk) || sig.tp1 == null) return fail("missing entry, stop or TP1");
   const Rof = (p: number | null) => (p == null || !Number.isFinite(p) ? null : (long ? p - mid : mid - p) / risk);
-  const r1 = Rof(sig.tp1), r2 = Rof(sig.tp2), r3 = Rof(sig.tp3);
+  let r1 = Rof(sig.tp1), r2 = Rof(sig.tp2), r3 = Rof(sig.tp3);
   if (r1 == null || r1 <= 0) return fail("TP1 is on the wrong side of the entry");
   const hasTp2 = r2 != null && r2 > 0, hasTp3 = r3 != null && r3 > 0;
   const first = candles[0], last = candles[candles.length - 1];
@@ -76,7 +84,11 @@ export function gradeSignal(sig: LedgerSignal, candles: Candle[], o: { now?: num
         if (inZone || fromEntrySide(k)) return { outcome: "stop", r: -1, fill_at: iso(k.time), exit_at: iso(k.time), note: "price went through the entry zone to the stop in one candle" };
         return noFill(k.time, "price gapped past the entry zone to the stop without trading in it");
       }
-      if (inZone) { filled = true; fillSec = k.time; }
+      if (inZone) {
+        filled = true; fillSec = k.time;
+        const px = fillPrice(sig, k.open);
+        if (Math.abs(px - sig.sl1) > 0) { mid = px; risk = Math.abs(px - sig.sl1); r1 = Rof(sig.tp1); r2 = Rof(sig.tp2); r3 = Rof(sig.tp3); }
+      }
       continue;
     }
     if (stopped(k, got1 ? mid : sig.sl1)) {

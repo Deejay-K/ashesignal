@@ -69,7 +69,8 @@ export { btcDaily, btcDial, type BtcVerdict } from "@/lib/ta/btc-dial";
 
 /** Gate: should a confirmed setup on an altcoin be allowed in this regime? */
 export function regimeAllows(r: Regime | null, symbol: string, side: "LONG" | "SHORT", o: { rs30?: number | null } = {}): BtcVerdict {
-  if (!r) return { ok: true, reason: null };
+  // Stage 61: the trend plan judges each coin on its own chart; the BTC rules belong to the classic rule book.
+  if (!r || currentGates().plan === "trend") return { ok: true, reason: null };
   const mode = currentGates().btcMode;
   if (mode === "off") return { ok: true, reason: null };
   if (mode === "dial") return btcDial({ structure: r.btc.structure ?? r.btc.trend, shock: r.btc.shock, breadthUp: r.breadth.above50 }, symbol.toUpperCase() === "BTC", side, o.rs30);

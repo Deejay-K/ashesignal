@@ -5,7 +5,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { marketRegime, regimeAllows } from "./market/regime";
 import { globalConditions } from "./market/conditions";
 import { heatIfAdded, type OpenTrade } from "./risk/heat";
-import { venueListings, venuesFor, VENUE_META, type VenueId } from "./venues";
+import { feeCostR, venueListings, venuesFor, VENUE_META, type VenueId } from "./venues";
 import { safe } from "./fetch";
 
 export type ZoneState = "in" | "above" | "below" | "unknown";
@@ -42,7 +42,7 @@ export async function preTradeChecks(inp: PreTradeInput): Promise<PreTrade> {
   const checks: Check[] = [];
   const vm = VENUE_META[inp.venue];
 
-  checks.push(inp.kind === "confirmed" ? { id: "kind", level: "ok", label: "Confirmed setup", detail: "All engine gates passed (trend, trigger, volume, R:R, higher timeframe, record, regime)." }
+  checks.push(inp.kind === "confirmed" ? { id: "kind", level: "ok", label: "Confirmed setup", detail: "Every rule of the live plan passed: long-term trend, strength of the move, score and higher timeframe." }
     : inp.kind === "spot" ? { id: "kind", level: "info", label: "Spot accumulation", detail: "Buy and hold plan, no leverage. The stop is a review level, not an order." }
     : { id: "kind", level: "warn", label: `Not confirmed (${inp.kind})`, detail: inp.confirmGaps?.[0] ?? "The engine is still missing a condition. You can trade it, but size smaller and expect a lower hit rate." });
 
@@ -59,6 +59,11 @@ export async function preTradeChecks(inp: PreTradeInput): Promise<PreTrade> {
 
   if (inp.stop && inp.price) { const d = Math.abs(inp.price - inp.stop) / inp.price * 100; const hit = inp.side === "LONG" ? inp.price <= inp.stop : inp.price >= inp.stop; checks.push(hit ? { id: "stop", level: "fail", label: "Stop already hit", detail: `Price ${inp.price} is past the stop ${inp.stop}. The setup is invalid as written.` } : d < 0.4 ? { id: "stop", level: "warn", label: `Stop only ${d.toFixed(2)}% away`, detail: "Normal noise can take you out. Widen the stop (and shrink the size) or wait for a better entry." } : { id: "stop", level: "ok", label: `Stop ${d.toFixed(1)}% from price`, detail: "Place it as an attached stop order right after the entry fills." }); }
   else checks.push({ id: "stop", level: "fail", label: "No stop loss", detail: "Never enter without a stop. The size calculator needs it too." });
+
+  if (inp.stop && inp.price) {
+    const f = feeCostR(inp.venue, Math.abs(inp.price - inp.stop) / inp.price * 100);
+    checks.push({ id: "fees", level: f.r >= 0.1 ? "warn" : "ok", label: `${vm.label} fees cost about ${f.r}R of this trade`, detail: f.r >= 0.1 ? `About ${f.pct}% in and out at the entry tier. The plan's tested edge is only about 0.05 to 0.1R per trade, so fees this high can use all of it. Limit orders, a cheaper exchange or a higher fee tier help.` : `About ${f.pct}% in and out at the entry tier.` });
+  }
 
   if (cond.ok) {
     const soon = cond.data.events.filter((e) => e.impact === "High" && new Date(e.time).getTime() - Date.now() < 2 * 3_600_000 && new Date(e.time).getTime() > Date.now() - 30 * 60_000);

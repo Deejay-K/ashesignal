@@ -44,22 +44,22 @@ function splitLines(rows: (GradedRow & { symbol: string })[]): string[] {
   });
 }
 
-export interface LedgerRow { id: string; kind: string; timeframe: string; symbol: string; created_at: string; delivered: boolean; outcome: string | null; r: number | null; exit_at: string | null }
+export interface LedgerRow { id: string; kind: string; timeframe: string; symbol: string; side?: string; created_at: string; delivered: boolean; outcome: string | null; r: number | null; exit_at: string | null }
 
 /** Every ledger signal since `fromIso`, with whether any member received it and its graded outcome (if final). */
 export async function loadLedgerRows(sb: SupabaseClient, fromIso: string): Promise<LedgerRow[]> {
-  const sigs = await selectAll<any>((a, b) => sb.from("signals").select("id, kind, timeframe, symbol, created_at").in("kind", ["confirmed", "speculative"]).gte("created_at", fromIso).order("id", { ascending: true }).range(a, b));
+  const sigs = await selectAll<any>((a, b) => sb.from("signals").select("id, kind, timeframe, symbol, side, created_at").in("kind", ["confirmed", "speculative"]).gte("created_at", fromIso).order("id", { ascending: true }).range(a, b));
   const ids = sigs.map((s) => s.id as string);
   const sentTo = new Set((await selectIn<any>(ids, (ch, a, b) => sb.from("signal_deliveries").select("signal_id").eq("status", "sent").in("signal_id", ch).order("id", { ascending: true }).range(a, b))).map((d) => d.signal_id as string));
   const outs = new Map((await selectIn<any>(ids, (ch, a, b) => sb.from("signal_outcomes").select("signal_id, outcome, r_multiple, exit_at").in("signal_id", ch).order("signal_id", { ascending: true }).range(a, b))).map((o) => [o.signal_id as string, o]));
   return sigs.map((s) => {
     const o = outs.get(s.id);
-    return { id: s.id, kind: s.kind, timeframe: s.timeframe, symbol: s.symbol, created_at: s.created_at, delivered: sentTo.has(s.id), outcome: (o?.outcome ?? null) as string | null, r: o?.r_multiple != null ? Number(o.r_multiple) : null, exit_at: (o?.exit_at ?? null) as string | null };
+    return { id: s.id, kind: s.kind, timeframe: s.timeframe, symbol: s.symbol, side: s.side, created_at: s.created_at, delivered: sentTo.has(s.id), outcome: (o?.outcome ?? null) as string | null, r: o?.r_multiple != null ? Number(o.r_multiple) : null, exit_at: (o?.exit_at ?? null) as string | null };
   });
 }
 
 /** The graded record in the shape the Track record page and the bot use. Delivered and not-delivered are separate. */
-export interface LedgerRecord { since: string | null; delivered: Stats; notDelivered: Stats; combined: Stats; byKindTf: { key: string; stats: Stats }[] }
+export interface LedgerRecord { since: string | null; delivered: Stats; notDelivered: Stats; combined: Stats; byKindTf: { key: string; stats: Stats }[]; /** Stage 61: delivered Confirmed calls per week sent, newest first (last 12 weeks), long and short apart. */ byWeek: { week: string; from: string; all: Stats; long: Stats; short: Stats }[] }
 export function ledgerRecord(rows: LedgerRow[]): LedgerRecord {
   const del = rows.filter((r) => r.delivered), nd = rows.filter((r) => !r.delivered);
   const groups = new Map<string, LedgerRow[]>();
@@ -68,7 +68,18 @@ export function ledgerRecord(rows: LedgerRow[]): LedgerRecord {
     since: rows.length ? rows.reduce((m, r) => (r.created_at < m ? r.created_at : m), rows[0].created_at) : null,
     delivered: statsOf(del), notDelivered: statsOf(nd), combined: statsOf(rows),
     byKindTf: [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([key, rs]) => ({ key, stats: statsOf(rs) })),
+    byWeek: weekly(del.filter((r) => r.kind === "confirmed")),
   };
+}
+
+/** Pure: delivered Confirmed calls grouped by the week they were sent (Monday to Sunday, UTC). */
+export function weekly(rows: LedgerRow[], keep = 12): LedgerRecord["byWeek"] {
+  const m = new Map<string, LedgerRow[]>();
+  for (const r of rows) { const k = weekId(new Date(r.created_at)); (m.get(k) ?? m.set(k, []).get(k)!).push(r); }
+  return [...m.entries()].sort(([a], [b]) => b.localeCompare(a)).slice(0, keep).map(([week, rs]) => {
+    const d = new Date(rs[0].created_at); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() || 7) - 1));
+    return { week, from: d.toISOString().slice(0, 10), all: statsOf(rs), long: statsOf(rs.filter((r) => r.side === "LONG")), short: statsOf(rs.filter((r) => r.side === "SHORT")) };
+  });
 }
 
 export async function buildRecap(sb: SupabaseClient, days = 7): Promise<Recap> {

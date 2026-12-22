@@ -738,3 +738,36 @@ Supabase's free plan includes 5 GB of egress (data sent out of the database) and
 - Supabase, Organization, Usage shows the monthly totals; the new numbers show from the day of the deploy.
 - **Alchemy (stage 60.2):** reading an Ethereum wallet sent up to 60 token lookups at once and hit Alchemy's per-second limit ("Your team just hit your first rate limit"); failed lookups were silently left out of the holdings. All Alchemy calls (wallets, portfolio snapshots, whale scan) now go through one limiter: at most 3 at a time, about 12 a second, and a "too many requests" answer pauses every queued call and retries it. Token names and decimals are kept for a day. No Alchemy upgrade is needed.
 
+## 64. Stage 61 - the trend plan, tested on real prices
+
+No database update. Confirmed Trades use a new rule book ("trend"); the old one ("classic") is still in the code.
+
+**How it was tested.** The app's own engine ran over Binance candles for 10 coins (BTC, ETH, BNB, SOL, XRP, ADA, DOGE, AVAX, LINK, DOT), March 2022 to December 2026, on closed candles, filled at the first price in the entry zone, with 0.2% round-trip fees. Rules were chosen on data up to June 2025 and checked on July 2025 onwards. The final threshold (2 ATR) was picked after both parts had been seen, because results were flat from 1 to 2.5 ATR and 2 sends fewer calls.
+
+| | Trades | Win rate (after fees) | Per trade |
+|---|---|---|---|
+| Old rules, to June 2025 | 4702 | 31% | -0.17R |
+| Old rules, from July 2025 | 1992 | 35% | -0.02R |
+| Trend plan, to June 2025 | 1820 | 56% | +0.05R |
+| Trend plan, from July 2025 | 857 | 60% | +0.11R |
+
+All years together: 57% winners, +0.067R per trade with a margin of error of about 0.04R. 2022 was slightly negative, 41% of months were positive, and the worst month lost 25R when every call was taken. At 0.6% round-trip fees the average is about zero; above that it loses. Coins outside these 10 were not tested.
+
+**The plan.** 4h and 1d only. Price on the right side of the 200 SMA, at least 2 ATR from the 20 EMA in the trade's direction, score beyond 35, higher timeframe not against it. Entry within 0.25 ATR of the price, stop 2.5 ATR, targets 2 / 3.5 / 6 ATR (30 / 30 / 40), stop to entry after TP1. A cooling score no longer ends a call.
+
+**Also changed**
+- Calls are judged on closed candles only (`closedCandles`, `analyzeClosed`).
+- One call per coin, timeframe and direction every 48 h (4h) or 10 days (1d): `src/lib/market/repeat.ts`.
+- Grading and backtests fill at the first price in the zone (`fillPrice`), not the middle. The old way read about 0.1R per trade too good. Outcomes already graded are not changed.
+- Engine Lab: measures the real live rules (it used to skip the higher-timeframe rule), reads every result (it stopped at 1000 rows), includes fees, and adopts a change only when it gains 0.1R per trade and also wins on the newest 40% of candles, at most every 14 days. Results are stored under the prefix `v61:`; older rows are deleted by the first run.
+- Pre-trade check: fees in R for the member's exchange (`VENUE_META.fee`, entry tier, December 2026).
+- Tested and left out: standing aside when BTC swings a lot. It made no measurable difference.
+
+**Back to the old rules:** in Supabase, SQL editor: `insert into engine_config (key, value, note) values ('gates', '{"plan":"classic"}', 'back to classic') on conflict (key) do update set value = engine_config.value || '{"plan":"classic"}', updated_at = now();` The app picks it up within 5 minutes.
+
+## 65. Stage 62 - themes
+
+No database update. Colours of every theme live in `src/lib/themes.ts` only (`layout.tsx` injects them); shapes (corners, shadows, title strips) are in `src/app/themes.css`. Each theme sets the same layers: `--bg` page, `--bar` header bars, `--bg-2` card, `--head` card title strip, `--bg-3` box inside a card, `--field` inputs, `--border` edges.
+
+To add a theme: add an entry in `themes.ts`, give it a shape block in `themes.css`, then run `npx tsx scripts/theme-selftest.ts`. It fails when two layers are too close or any text colour is hard to read (contrast under 4.5). Retro 95 is a homage: it uses no artwork, logo or font file from Microsoft.
+

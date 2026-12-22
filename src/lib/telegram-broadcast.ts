@@ -86,7 +86,8 @@ export function cleanFilters(v: unknown): SignalFilters {
 /** Does a signal pass someone's personal filters? */
 export function passesFilters(f: SignalFilters | undefined, sig: { timeframe: string; side: string; confidence?: number | null }): boolean {
   if (!f) return true;
-  if (f.tfs?.length && !f.tfs.includes(sig.timeframe)) return false;
+  // Stage 61: Confirmed Trades no longer come from 1h, so a "1h only" filter would silence someone completely: it counts as no filter.
+  if (f.tfs?.some((t) => t !== "1h") && !f.tfs.includes(sig.timeframe)) return false;
   if (f.longsOnly && sig.side !== "LONG") return false;
   if (f.minScore && sig.confidence != null && sig.confidence < f.minScore) return false;
   return true;

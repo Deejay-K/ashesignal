@@ -17,6 +17,8 @@ import { getOhlcv } from "./ohlcv";
 import { categorize, detailSnapshot } from "./categorize";
 import { fmtUsd } from "../format";
 import { safe } from "../fetch";
+import { closedCandles } from "../ta/resample";
+import { TF_MS } from "../types";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -26,6 +28,13 @@ export const SCREEN_CANDLES = 300;
 /** How many candles of its own timeframe a Confirmed signal may stay open without reaching TP1 or the stop. */
 export const HOLD_MAX_CANDLES: Record<string, number> = { "15m": 48, "1h": 36, "4h": 30, "1d": 10, "1w": 4 };
 const TF_SECONDS: Record<string, number> = { "15m": 900, "1h": 3600, "4h": 14_400, "1d": 86_400, "1w": 604_800 };
+
+/** Stage 61: the engine's reading on closed candles, with the live price. Every signal check uses this one function. */
+export function analyzeClosed(tf: Timeframe, candles: Candle[]): TimeframeAnalysis | null {
+  const a = analyzeTimeframe(tf, closedCandles(candles, TF_MS[tf]));
+  if (a) a.price = candles[candles.length - 1].close;
+  return a;
+}
 
 export type HoldEnd = "stop" | "tp1" | "flip" | "faded" | "expired" | "regime";
 export interface HoldResult { held: boolean; end?: HoldEnd; reason?: string }
@@ -45,7 +54,7 @@ export interface FrozenSetup {
  * The score may drift well inside the confirmation band before the signal ends (band minus 20, never under 10),
  * so a setup that merely wobbles around the threshold keeps its status.
  */
-export function holdCheck(o: { a: TimeframeAnalysis; candles: Candle[]; setup: FrozenSetup; since: string | number; tf: Timeframe | string; band?: number; regimeOk?: boolean; regimeReason?: string | null; now?: number }): HoldResult {
+export function holdCheck(o: { a: TimeframeAnalysis; candles: Candle[]; setup: FrozenSetup; since: string | number; tf: Timeframe | string; band?: number; regimeOk?: boolean; regimeReason?: string | null; now?: number; plan?: "trend" | "classic" }): HoldResult {
   const { a, setup: s } = o;
   const long = s.side === "LONG";
   const sinceSec = typeof o.since === "number" ? o.since : Math.floor(Date.parse(o.since) / 1000);
@@ -56,9 +65,12 @@ export function holdCheck(o: { a: TimeframeAnalysis; candles: Candle[]; setup: F
   const lo = Math.min(a.price, ...after.map((k) => k.low)), hi = Math.max(a.price, ...after.map((k) => k.high));
   if (Number.isFinite(sl) && (long ? lo <= sl : hi >= sl)) return { held: false, end: "stop", reason: `Stop level ${fmtUsd(sl)} was reached. The trade idea is finished; wait for a new confirmation.` };
   if (Number.isFinite(tp1) && (long ? hi >= tp1 : lo <= tp1)) return { held: false, end: "tp1", reason: `TP1 ${fmtUsd(tp1)} was reached. The signal has played out; it is too late for a new entry.` };
-  if (a.setup && a.setup.side !== s.side && a.setup.kind !== "watch") return { held: false, end: "flip", reason: `The engine now reads a ${a.setup.side} setup on ${o.tf}: the ${s.side} idea is no longer valid.` };
+  // Stage 61: the trend plan is tested as "stop, targets or time". Only a Confirmed call the other way ends it early; a
+  // cooling score does not (its stop already allows for a normal pullback).
+  const trend = (o.plan ?? currentGates().plan) === "trend";
+  if (a.setup && a.setup.side !== s.side && (trend ? a.setup.kind === "confirmed" : a.setup.kind !== "watch")) return { held: false, end: "flip", reason: `The engine now reads a ${a.setup.side} setup on ${o.tf}: the ${s.side} idea is no longer valid.` };
   const floor = Math.max(10, (o.band ?? currentGates().band) - 20);
-  if (long ? a.score < floor : a.score > -floor) return { held: false, end: "faded", reason: `Score faded to ${a.score > 0 ? "+" : ""}${a.score} (a ${s.side} signal needs to stay ${long ? "above +" : "below -"}${floor}). Momentum behind the trade is gone.` };
+  if (!trend && (long ? a.score < floor : a.score > -floor)) return { held: false, end: "faded", reason: `Score faded to ${a.score > 0 ? "+" : ""}${a.score} (a ${s.side} signal needs to stay ${long ? "above +" : "below -"}${floor}). Momentum behind the trade is gone.` };
   if (o.regimeOk === false) return { held: false, end: "regime", reason: o.regimeReason ?? "The market regime turned against this trade." };
   const max = HOLD_MAX_CANDLES[o.tf] ?? 30, span = TF_SECONDS[o.tf] ?? 14_400;
   if (Number.isFinite(sinceSec) && nowSec - sinceSec > max * span) return { held: false, end: "expired", reason: `${max} candles on ${o.tf} without reaching TP1 or the stop. The signal is stale; wait for a fresh one.` };
@@ -127,7 +139,7 @@ export async function signalView(sb: SupabaseClient | null, coin: { id: string; 
     const live: SignalView = { ...base, status: "active", since: row.category_since ?? row.updated_at, setup: thaw(frozen), qualifies: row.detail.qualifies ?? [] };
     const k = await safe(getOhlcv({ symbol: coin.symbol, coingeckoId: coin.id }, tf, SCREEN_CANDLES));
     if (!k.ok || k.data.quality !== "verified") return live; // cannot re-check: the row stands
-    const a = analyzeTimeframe(tf, k.data.candles);
+    const a = analyzeClosed(tf, k.data.candles);
     if (!a) return live;
     const res = holdCheck({ a, candles: k.data.candles, setup: frozen, since: live.since!, tf });
     if (res.held) return live;

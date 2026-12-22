@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
+import "./themes.css";
 import Nav from "@/components/Nav";
 import SiteBanner from "@/components/SiteBanner";
 import ThemeFavicon from "@/components/ThemeFavicon";
@@ -10,7 +11,7 @@ import AskDrawer from "@/components/AskDrawer";
 import Mascot from "@/components/Mascot";
 import QuickCalls from "@/components/QuickCalls";
 import ResultsTicker from "@/components/ResultsTicker";
-import { THEME_BOOT } from "@/lib/themes";
+import { THEME_BOOT, themeCss } from "@/lib/themes";
 
 
 export const metadata: Metadata = {
@@ -28,6 +29,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
+        <style dangerouslySetInnerHTML={{ __html: themeCss() }} />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       </head>
       <body className="min-h-screen">

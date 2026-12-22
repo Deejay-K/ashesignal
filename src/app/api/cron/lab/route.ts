@@ -3,10 +3,12 @@ import { cronAuthorized, supabaseAdmin } from "@/lib/supabase/admin";
 import { getMarkets } from "@/lib/providers/coingecko";
 import { getOhlcv } from "@/lib/market/ohlcv";
 import { backtest } from "@/lib/ta/backtest";
-import { aggregate, decideAdoption, labVariants, type LabRow } from "@/lib/ta/lab";
+import { aggregate, decideAdoption, labVariants, LAB_NEW, LAB_PREFIX, NEW_SHARE, type LabRow } from "@/lib/ta/lab";
+import { closedCandles } from "@/lib/ta/resample";
+import { selectAll } from "@/lib/db-pages";
 import { ensureEngineConfig, invalidateEngineConfig, sanitize } from "@/lib/engine-config";
 import { safe } from "@/lib/fetch";
-import type { Timeframe } from "@/lib/types";
+import { TF_MS, type Timeframe } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,7 +41,7 @@ export async function GET(req: Request) {
   const btc = btcR.ok && btcR.data.quality === "verified" ? btcR.data.candles : [];
   const coins = top.data.filter((c) => !EXCL.test(c.symbol)).slice(0, 40);
   const freshSince = new Date(Math.max(Date.now() - 48 * 3600_000, changedAt)).toISOString();
-  const { data: fresh } = await sb.from("engine_lab").select("asset_key, timeframe").eq("variant", "production").gt("updated_at", freshSince);
+  const { data: fresh } = await sb.from("engine_lab").select("asset_key, timeframe").eq("variant", `${LAB_PREFIX}production`).gt("updated_at", freshSince);
   const done = new Set((fresh ?? []).map((r) => `${r.asset_key}|${r.timeframe}`));
   const queue: { id: string; symbol: string; tf: Timeframe }[] = [];
   for (const c of coins) for (const tf of TFS) if (!done.has(`cg:${c.id}|${tf}`)) queue.push({ id: c.id, symbol: c.symbol, tf });
@@ -51,9 +53,14 @@ export async function GET(req: Request) {
     const r = await safe(getOhlcv({ symbol: q.symbol, coingeckoId: q.id }, q.tf, 500));
     if (!r.ok || r.data.quality !== "verified" || r.data.candles.length < 200) continue;
     processed++;
+    const candles = closedCandles(r.data.candles, TF_MS[q.tf]);
+    const splitAt = candles[Math.floor(candles.length * (1 - NEW_SHARE))].time;
+    const at = new Date().toISOString();
     for (const v of variants) {
-      const b = backtest(q.tf, r.data.candles, { ...v.opts, step: 4, minHistory: 150, maxHold: 40, btc, symbol: q.symbol });
-      rows.push({ asset_key: `cg:${q.id}`, symbol: q.symbol, timeframe: q.tf, variant: v.id, candles: b.candles, signals: b.signals, filled: b.filled, wins: b.wins, losses: b.losses, expired: b.expired, win_rate: b.winRate, expectancy_r: b.expectancyR, profit_factor: b.profitFactor, max_dd_r: b.maxDrawdownR, updated_at: new Date().toISOString() });
+      const b = backtest(q.tf, candles, { ...v.opts, step: 2, minHistory: 200, maxHold: 30, btc, symbol: q.symbol, splitAt });
+      const n = b.recent!;
+      rows.push({ asset_key: `cg:${q.id}`, symbol: q.symbol, timeframe: q.tf, variant: `${LAB_PREFIX}${v.id}${LAB_NEW}`, candles: b.candles, signals: n.filled, filled: n.filled, wins: n.wins, losses: n.losses, expired: n.expired, win_rate: null, expectancy_r: n.expectancyR, profit_factor: null, max_dd_r: null, updated_at: at });
+      rows.push({ asset_key: `cg:${q.id}`, symbol: q.symbol, timeframe: q.tf, variant: `${LAB_PREFIX}${v.id}`, candles: b.candles, signals: b.signals, filled: b.filled, wins: b.wins, losses: b.losses, expired: b.expired, win_rate: b.winRate, expectancy_r: b.expectancyR, profit_factor: b.profitFactor, max_dd_r: b.maxDrawdownR, updated_at: new Date().toISOString() });
     }
   }
   // The backtests above keep the CPU busy for many seconds, so the idle database connection may have been closed by the
@@ -64,6 +71,9 @@ export async function GET(req: Request) {
     if (error && /fetch failed|socket|closed/i.test(error.message)) ({ error } = await sb.from("engine_lab").upsert(chunk, { onConflict: "asset_key,timeframe,variant" }));
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  // Results measured the old way (before stage 61) are never read again.
+  if (processed) await sb.from("engine_lab").delete().not("variant", "like", `${LAB_PREFIX}%`);
 
   // ---- Automatic adoption: one rule change at a time, only on charts re-tested under the current rules ----
   let adoption: unknown = null;
@@ -77,10 +87,11 @@ export async function GET(req: Request) {
     if (due) await sb.from("api_cache").upsert({ key: "lab:adopt-check", value: { at: new Date().toISOString() }, fetched_at: new Date().toISOString() });
   }
   if (due) {
-    const { data: labRows } = await sb.from("engine_lab").select("asset_key, timeframe, variant, filled, wins, losses, expired, expectancy_r, profit_factor, updated_at").gt("updated_at", new Date(Math.max(changedAt, Date.now() - 72 * 3600_000)).toISOString()).limit(10000);
-    const recent = (labRows ?? []) as LabRow[];
-    const charts = new Set(recent.filter((r) => r.variant === "production").map((r) => `${r.asset_key}|${r.timeframe}`)).size;
-    const pick = decideAdoption(aggregate(recent, variants), variants, { charts, hoursSinceChange: changedAt ? (Date.now() - changedAt) / 3_600_000 : 1e9 });
+    // Paged: the API returns at most 1000 rows per request, and one pass is well over that.
+    const since = new Date(Math.max(changedAt, Date.now() - 72 * 3600_000)).toISOString();
+    const recent = await selectAll<LabRow>((from, to) => sb.from("engine_lab").select("asset_key, timeframe, variant, filled, wins, losses, expired, expectancy_r, profit_factor, updated_at").like("variant", `${LAB_PREFIX}%`).gt("updated_at", since).order("asset_key").order("timeframe").order("variant").range(from, to));
+    const charts = new Set(recent.filter((r) => r.variant === `${LAB_PREFIX}production`).map((r) => `${r.asset_key}|${r.timeframe}`)).size;
+    const pick = decideAdoption(aggregate(recent, variants), variants, { newer: aggregate(recent, variants, "new"), charts, hoursSinceChange: changedAt ? (Date.now() - changedAt) / 3_600_000 : 1e9 });
     if (pick) {
       const value = sanitize({ ...((cfg?.value as Record<string, unknown>) ?? {}), ...pick.variant.patch });
       const note = `Adopted automatically by the Engine Lab: ${pick.variant.label.replace(/^With: /, "switched on ").replace(/^Without: /, "switched off ")}. Over ${charts} re-tested charts it made ${pick.agg.expectancyR}R per trade (${pick.agg.filled} trades, ${pick.agg.winRate}% winners) against ${pick.prod.expectancyR}R for the rules before (${pick.prod.filled} trades, ${pick.prod.winRate}% winners): +${pick.gainR}R per trade.`;

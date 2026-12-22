@@ -7,6 +7,8 @@ import { sizePosition } from "../src/lib/risk/position";
 import { rsi, macd, bollinger, atr } from "../src/lib/ta/indicators";
 import type { Candle } from "../src/lib/types";
 import { venueOrder, splitInstrument, VENUE_IDS, VENUE_META, tradeLink } from "../src/lib/venues";
+import { setRuntimeGates as setGates61 } from "../src/lib/ta/analysis";
+setGates61({ plan: "classic" }); // these checks describe the classic rule book; the trend plan is tested in engine-rules-selftest.ts
 
 function synth(n: number, drift: number, vol: number, seed = 1): Candle[] {
   let s = seed; const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };

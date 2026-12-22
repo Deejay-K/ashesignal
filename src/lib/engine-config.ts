@@ -30,11 +30,13 @@ export async function ensureEngineConfig(): Promise<Required<GateOptions>> {
 
 export function sanitize(v: Record<string, unknown>): Partial<GateOptions> {
   const out: Partial<GateOptions> = {};
-  type NumKey = "band" | "volMin" | "stretchMax" | "tp1Min" | "tp2Min" | "slMinAtr" | "slBufAtr";
+  type NumKey = "band" | "volMin" | "stretchMax" | "tp1Min" | "tp2Min" | "slMinAtr" | "slBufAtr" | "trendStretch";
   const num = (k: NumKey, lo: number, hi: number) => { const x = Number(v[k]); if (Number.isFinite(x) && x >= lo && x <= hi) out[k] = x; };
   // Stage 60: rule switches and BTC's role.
   for (const k of RULE_SWITCHES) if (typeof v[k] === "boolean") out[k] = v[k] as boolean;
   if (v.btcMode === "block" || v.btcMode === "dial" || v.btcMode === "off") out.btcMode = v.btcMode;
+  if (v.plan === "trend" || v.plan === "classic") out.plan = v.plan;
+  num("trendStretch", 0, 4);
   num("band", 10, 90); num("volMin", 0, 3); num("stretchMax", 0.5, 6); num("tp1Min", 0.3, 3); num("tp2Min", 0.5, 5); num("slMinAtr", 0.5, 3); num("slBufAtr", 0.1, 1.5);
   return out;
 }

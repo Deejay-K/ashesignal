@@ -6,6 +6,33 @@ export interface Release { version: string; date: string; title: string; items: 
 
 export const RELEASES: Release[] = [
   {
+    version: "62",
+    date: "2026-12-22",
+    title: "New Retro 95 theme, and every theme redesigned",
+    items: [
+      "New theme: Retro 95. Teal desktop, grey bevelled windows, navy title bars and a taskbar, in the style of Windows 95. The minimize button on each window works.",
+      "All six older themes were rebuilt so things stop blending together: the page, header bars, cards, card titles and inner boxes are now clearly different layers.",
+      "Each theme has its own shape too: Terminal has outlined console boxes, Trader has solid amber title bars and green gains, Midnight is soft glass, Ember has glowing edges, Paper looks like white sheets on a desk.",
+      "Small grey text is brighter and easier to read in every theme.",
+      "The theme picker on the Account page shows a small live preview of each theme.",
+      "Fixed: checkboxes now sit right next to their label.",
+    ],
+  },
+  {
+    version: "61",
+    date: "2026-12-22",
+    title: "New rules for Confirmed Trades, tested on five years of real prices",
+    items: [
+      "We ran the old rules over real prices of 10 major coins since 2022. They won only about a third of the time, because the stops sat too close and 1h calls lost money after fees. So the rules changed.",
+      "Confirmed Trades now follow strong 4h and 1d moves in the direction of the long-term trend, with a wider stop and closer first target. In the test about 57% of trades won. The average gain per trade is small, so keep your size small too.",
+      "1h setups are no longer sent as Confirmed. Expect fewer calls. They still show up as speculative ideas.",
+      "Calls are judged on finished candles only, so a call can no longer appear because of a spike that disappears before the candle closes. The same coin is not called again right after a call ends.",
+      "Results are graded more strictly: from the first price you could really get, not the middle of the entry zone.",
+      "The pre-trade check now shows what your exchange's fees cost on that trade. At high fees they can eat the whole edge.",
+      "Track record shows results week by week, longs and shorts apart. The Engine Lab page is readable on phones.",
+    ],
+  },
+  {
     version: "60",
     date: "2026-12-15",
     title: "Smarter engine rules, tested before they go live",

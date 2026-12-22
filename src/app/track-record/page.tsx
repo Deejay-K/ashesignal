@@ -29,6 +29,22 @@ export default function TrackRecordPage() {
           </div>
           <p className="mt-2 text-xs text-fg-3">Partial exits: 30% at TP1, 30% at TP2, 40% at TP3, the rest at the stop (break-even after TP1). Not delivered to anyone: {d.ledger.notDelivered.signals} signals, graded separately. Combined: {d.ledger.combined.signals} signals, {d.ledger.combined.winRate ?? "-"}% win rate.</p>
           <div className="mt-2"><BucketTable rows={d.ledger.byKindTf.map((x) => ({ key: x.key, n: x.stats.signals, resolved: x.stats.decided, wins: x.stats.wins, losses: x.stats.stops, expired: x.stats.expired, winRate: x.stats.winRate, avgR: x.stats.avgR, sumR: x.stats.totalR }))} /></div>
+          {d.ledger.byWeek?.length ? (
+            <div className="mt-3">
+              <h3 className="text-xs font-semibold text-fg-2">Confirmed calls, week by week</h3>
+              <div className="mt-1 space-y-1">
+                {d.ledger.byWeek.map((w) => (
+                  <div key={w.week} className="card-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-xs">
+                    <span className="font-medium">Week of {w.from}</span>
+                    <span className="num text-fg-2">{w.all.winRate != null ? `${w.all.winRate}% win` : "open"} · {w.all.wins}W {w.all.stops}L</span>
+                    <span className={`num ${w.all.totalR >= 0 ? "up" : "down"}`}>{w.all.totalR > 0 ? "+" : ""}{w.all.totalR}R</span>
+                    <span className="num w-full text-[11px] text-fg-3">long {w.long.totalR > 0 ? "+" : ""}{w.long.totalR}R ({w.long.wins}W {w.long.stops}L) · short {w.short.totalR > 0 ? "+" : ""}{w.short.totalR}R ({w.short.wins}W {w.short.stops}L)</span>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px] text-fg-3">Losses bunched in one week and one direction usually mean the market turned against every coin at once. Losses spread over every week mean the rules are at fault. Since stage 61, trades are graded from the first price in the entry zone, which reads slightly lower than before.</p>
+            </div>
+          ) : null}
         </Section>
       ) : null}
       <h2 className="text-sm font-semibold text-fg-2">Engine log: every setup the engine emitted, including ones nobody received. Here R counts a full exit at each target, so it reads higher than the graded record above.</h2>

@@ -61,7 +61,7 @@ export default function AccountPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-4">
       <div className="flex items-center gap-3">
-        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mint text-xl font-bold text-[#06281d]">{email[0].toUpperCase()}</span>
+        <span className="flex h-12 w-12 items-center justify-center rounded-full bg-mint text-xl font-bold text-[color:var(--on-accent)]">{email[0].toUpperCase()}</span>
         <div>
           <h1 className="text-xl font-bold">Signed in</h1>
           <p className="text-sm text-fg-2">{email}</p>

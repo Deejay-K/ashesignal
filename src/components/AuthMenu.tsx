@@ -52,7 +52,7 @@ export default function AuthMenu() {
   const initial = email[0]?.toUpperCase() ?? "?";
   return (
     <Link href="/account" className={`flex items-center gap-2 rounded-full border border-border py-1 pl-1 pr-3 text-xs hover:border-mint ${path === "/account" ? "border-mint" : ""}`} title={`Signed in as ${email}`}>
-      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-mint text-[11px] font-bold text-[#06281d]">{initial}</span>
+      <span className="flex h-6 w-6 items-center justify-center rounded-full bg-mint text-[11px] font-bold text-[color:var(--on-accent)]">{initial}</span>
       <span className="hidden max-w-[160px] truncate text-fg-2 sm:inline">{email}</span>
       <span className="sm:hidden">Account</span>
     </Link>

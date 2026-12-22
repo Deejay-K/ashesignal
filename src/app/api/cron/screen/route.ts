@@ -7,13 +7,15 @@ import { ensureEngineConfig } from "@/lib/engine-config";
 import { cronAuthorized, supabaseAdmin } from "@/lib/supabase/admin";
 import { getMarkets } from "@/lib/providers/coingecko";
 import { getOhlcv } from "@/lib/market/ohlcv";
-import { analyzeTimeframe } from "@/lib/ta/analysis";
 import { safe } from "@/lib/fetch";
 import type { Timeframe } from "@/lib/types";
 import { categorize, detailSnapshot, type EngineRecord } from "@/lib/market/categorize";
 import { engineRecord } from "@/lib/ta/backtest";
+import { closedCandles } from "@/lib/ta/resample";
+import { TF_MS } from "@/lib/types";
+import { REPEAT_HOURS, repeatBlock } from "@/lib/market/repeat";
 import { marketRegime, regimeAllows } from "@/lib/market/regime";
-import { holdCheck, SCREEN_CANDLES, type FrozenSetup, type HoldResult } from "@/lib/market/signal-state";
+import { analyzeClosed, holdCheck, SCREEN_CANDLES, type FrozenSetup, type HoldResult } from "@/lib/market/signal-state";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -59,6 +61,8 @@ export async function GET(req: Request) {
   const confDetail = new Map((prevConf ?? []).map((r) => [`${r.asset_key}|${r.timeframe}`, { setup: r.setup, qualifies: r.qualifies }]));
   const prevRows = (prevBase ?? []).map((r) => ({ ...r, detail: confDetail.get(`${r.asset_key}|${r.timeframe}`) ?? null }));
   const prev = new Map(prevRows.map((r) => [`${r.asset_key}|${r.timeframe}`, r]));
+  // Stage 61: the last Confirmed calls for these coins, so the same idea is not sent again right after it ended.
+  const { data: lastCalls } = await sb.from("signals").select("asset_key, timeframe, side, created_at").eq("kind", "confirmed").in("asset_key", keys).gt("created_at", new Date(Date.now() - Math.max(...Object.values(REPEAT_HOURS)) * 3_600_000).toISOString());
   const history: Record<string, unknown>[] = [];
   const promoted: ConfirmedSignal[] = [];
   // Stage 52: every new signal is queued in the signals ledger; the deliver worker sends it and logs each decision.
@@ -67,7 +71,7 @@ export async function GET(req: Request) {
   const queued = (c: { id: string; symbol: string; name: string; volume24hUsd?: number | null }, tf: Timeframe, a: { setup: Setup; price: number }, kind: "confirmed" | "speculative", qualifies: string[], rank: number | null, htfAligned: boolean | null, record: EngineRecord | null = null) => queueRow({ c, tf, setup: a.setup, price: a.price, kind, qualifies, rank, htfAligned, hourBucket, record });
   await Promise.all(slice.map(async (c) => {
     const ks = await Promise.all(TFS.map((tf) => safe(getOhlcv({ symbol: c.symbol, coingeckoId: c.id }, tf, SCREEN_CANDLES))));
-    const analyses = ks.map((k, i) => (k.ok && k.data.quality === "verified" && k.data.candles.length ? analyzeTimeframe(TFS[i], k.data.candles) : null));
+    const analyses = ks.map((k, i) => (k.ok && k.data.quality === "verified" && k.data.candles.length ? analyzeClosed(TFS[i], k.data.candles) : null));
     ks.forEach((k, i) => {
       if (!k.ok || k.data.quality !== "verified" || !k.data.candles.length) return; // CEX candles only; no synthesized data in the screener
       const a = analyses[i];
@@ -77,13 +81,16 @@ export async function GET(req: Request) {
       // (backtest only when the setup would otherwise confirm, to keep the worker inside its time budget).
       const htf = analyses[i + 1] ?? null;
       let record: EngineRecord | null = null;
-      if (a.setup?.kind === "confirmed" && !all) record = engineRecord(TFS[i], k.data.candles);
+      if (a.setup?.kind === "confirmed" && !all) record = engineRecord(TFS[i], closedCandles(k.data.candles, TF_MS[TFS[i]]));
       // Stage 60: the coin's 30-day move against BTC's (relative strength), for the BTC dial.
       const c30 = (c as { change30dPct?: number | null }).change30dPct;
       const rs30 = c30 != null && regime?.btc.change30d != null ? c30 - regime.btc.change30d : null;
       const reg = a.setup ? regimeAllows(regime, c.symbol, a.setup.side, { rs30 }) : null;
       const ctx = { htf, record, regime: reg };
-      const strict = categorize(a, ctx);
+      const strict0 = categorize(a, ctx);
+      const wasConfirmed = prev.get(`cg:${c.id}|${TFS[i]}`)?.category === "confirmed";
+      const block = strict0.category === "confirmed" && !wasConfirmed ? repeatBlock(a.setup!, a.price, TFS[i], (lastCalls ?? []).filter((x) => x.asset_key === `cg:${c.id}` && x.timeframe === TFS[i])) : null;
+      const strict: typeof strict0 = block ? { category: "watching", reasons: [block.what], watch: [block], qualifies: [] } : strict0;
       const key = `cg:${c.id}|${TFS[i]}`;
       const before = prev.get(key);
       const now = new Date().toISOString();

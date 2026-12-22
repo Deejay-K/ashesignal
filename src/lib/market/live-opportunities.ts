@@ -10,9 +10,10 @@ export { within };
 import { getOhlcv } from "./ohlcv";
 import type { VenueId } from "@/lib/venues";
 import { getTrendingPools } from "@/lib/providers/geckoterminal";
-import { analyzeTimeframe } from "@/lib/ta/analysis";
+import { analyzeClosed } from "./signal-state";
+import { closedCandles } from "@/lib/ta/resample";
 import { safe } from "@/lib/fetch";
-import type { Timeframe } from "@/lib/types";
+import { TF_MS, type Timeframe } from "@/lib/types";
 import { categorize, detailSnapshot } from "./categorize";
 import { engineRecord } from "@/lib/ta/backtest";
 import { marketRegime, regimeAllows } from "@/lib/market/regime";
@@ -45,13 +46,13 @@ export function liveTaCategories(n = 40, venue?: VenueId | null): Promise<Opport
     const out: Opportunity[] = [];
     await Promise.all(coins.map(async (c) => {
       const ks = await Promise.all(TFS.map((tf) => safe(getOhlcv({ symbol: c.symbol, coingeckoId: c.id, venue }, tf, 300))));
-      const analyses = ks.map((k, i) => (k.ok && k.data.quality === "verified" && k.data.candles.length ? analyzeTimeframe(TFS[i], k.data.candles) : null));
+      const analyses = ks.map((k, i) => (k.ok && k.data.quality === "verified" && k.data.candles.length ? analyzeClosed(TFS[i], k.data.candles) : null));
       ks.forEach((k, i) => {
         if (!k.ok || k.data.quality !== "verified" || !k.data.candles.length) return;
         const a = analyses[i];
         if (!a) return;
         const htf = analyses[i + 1] ?? null;
-        const record = a.setup?.kind === "confirmed" ? engineRecord(TFS[i], k.data.candles) : null;
+        const record = a.setup?.kind === "confirmed" ? engineRecord(TFS[i], closedCandles(k.data.candles, TF_MS[TFS[i]])) : null;
         const cat = categorize(a, { htf, record, regime: a.setup ? regimeAllows(regime, c.symbol, a.setup.side, { rs30: (c as { change30dPct?: number | null }).change30dPct != null && regime?.btc.change30d != null ? (c as { change30dPct?: number | null }).change30dPct! - regime.btc.change30d : null }) : null });
         if (cat.category === "none") return;
         const d = detailSnapshot(a, cat, { htf, record });

@@ -1,13 +1,18 @@
 // Walk-forward backtest of the engine on one timeframe: at every `step` candles, analyze the
 // history up to that point, take the setup if it is tradeable, and resolve it against the
 // following candles (first touch of TP1/TP2/TP3 or SL1; expiry after `maxHold` candles).
-// Fills are at the entry mid; it assumes the entry zone was reached within `entryWindow` candles.
+// Stage 61: a fill is the first price inside the entry zone the market offered (not the middle of the zone), and every
+// trade pays FEE_PCT for the round trip, so the results read like a real account and not better.
 
 import type { Candle, Timeframe } from "@/lib/types";
 import { analyzeTimeframe, currentGates, type GateOptions } from "./analysis";
 import { btcDaily, btcDial } from "./btc-dial";
 import { sma } from "./indicators";
 import { resample } from "./resample";
+import { fillPrice } from "../ledger";
+
+/** Trading cost of one round trip (in and out), in percent of the position: about 0.1% a side, a low-fee exchange. */
+export const FEE_PCT = 0.2;
 
 const TF_MS: Record<string, number> = { "1m": 60e3, "5m": 300e3, "15m": 900e3, "30m": 1800e3, "1h": 3600e3, "2h": 7200e3, "4h": 14400e3, "12h": 43200e3, "1d": 86400e3, "1w": 604800e3 };
 const NEXT_TF: Record<string, Timeframe> = { "15m": "1h", "30m": "4h", "1h": "4h", "4h": "1d", "1d": "1w" };
@@ -26,6 +31,8 @@ export interface BacktestResult {
   bySide: Record<"LONG" | "SHORT", { n: number; winRate: number | null; avgR: number | null }>;
   /** Stage 60: long and short results split by BTC's daily structure at the time (when BTC candles were given). */
   byBtc?: Record<string, { n: number; winRate: number | null; avgR: number | null }>;
+  /** Stage 61: the newest part of the chart (trades from `splitAt` on), so a rule can be checked on data apart from the rest. */
+  recent?: { filled: number; wins: number; losses: number; expired: number; expectancyR: number | null };
   /** Signals the BTC rule held back. */
   btcSkipped?: number;
   note: string;
@@ -35,6 +42,8 @@ export interface BacktestOpts {
   step?: number; minHistory?: number; maxHold?: number; entryWindow?: number; partial?: boolean; gates?: GateOptions; onlyConfirmed?: boolean; htfFilter?: boolean;
   /** Stage 60: BTC daily candles, so the BTC rule (block, dial or off, from the gates) applies at each signal's time. */
   btc?: Candle[];
+  /** Stage 61: unix seconds; trades from here on are also counted apart (result.recent). */
+  splitAt?: number;
   /** The coin, so BTC itself is never held back by the BTC rule. */
   symbol?: string;
 }
@@ -78,7 +87,9 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
   const entryWindow = opts.entryWindow ?? 8;
   const trades: BacktestTrade[] = [];
   let lastExitIdx = -1;
-  const mode = { ...currentGates(), ...(opts.gates ?? {}) }.btcMode;
+  // The trend plan has no BTC rule (see regimeAllows).
+  const gatesNow = { ...currentGates(), ...(opts.gates ?? {}) };
+  const mode = gatesNow.plan === "trend" ? "off" : gatesNow.btcMode;
   const band = { ...currentGates(), ...(opts.gates ?? {}) }.band;
   const isBtc = (opts.symbol ?? "").toUpperCase() === "BTC";
   let btcSkipped = 0;
@@ -106,27 +117,29 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
     const sl = s.stopLosses[0].price;
     const base: Omit<BacktestTrade, "outcome" | "r" | "bars" | "mfePct" | "maePct"> = { time: candles[i].time, side: s.side, kind: s.kind, entry: s.entry.mid, sl1: sl, tp1: tp[0], tp2: tp[1], tp3: tp[2], ...(btcTag ? { btc: btcTag } : {}) };
     if (fillIdx < 0) { trades.push({ ...base, outcome: "no_fill", r: 0, bars: 0, mfePct: 0, maePct: 0 }); continue; }
-    const risk = Math.abs(s.entry.mid - sl);
+    const px = fillPrice({ side: s.side, entry_low: s.entry.low, entry_high: s.entry.high }, candles[fillIdx].open);
+    base.entry = px;
+    const risk = Math.abs(px - sl), fee = (FEE_PCT / 100) * (px / Math.max(risk, 1e-12));
     let mfe = 0, mae = 0, outcome: BacktestTrade["outcome"] = "expired", r = 0, exitIdx = Math.min(candles.length - 1, fillIdx + maxHold);
     let reached = 0; // highest TP reached
     for (let k = fillIdx; k <= Math.min(candles.length - 1, fillIdx + maxHold); k++) {
       const c = candles[k];
-      mfe = Math.max(mfe, (dir === 1 ? c.high - s.entry.mid : s.entry.mid - c.low) / s.entry.mid);
-      mae = Math.max(mae, (dir === 1 ? s.entry.mid - c.low : c.high - s.entry.mid) / s.entry.mid);
+      mfe = Math.max(mfe, (dir === 1 ? c.high - px : px - c.low) / px);
+      mae = Math.max(mae, (dir === 1 ? px - c.low : c.high - px) / px);
       const stopHit = dir === 1 ? c.low <= sl : c.high >= sl;
       const hit = (lvl: number) => (dir === 1 ? c.high >= lvl : c.low <= lvl);
       if (stopHit && reached === 0) { outcome = "sl"; r = -1; exitIdx = k; break; }
-      if (stopHit && reached > 0) { outcome = (`tp${reached}`) as BacktestTrade["outcome"]; r = partialR(tp, s.entry.mid, risk, reached, 0); exitIdx = k; break; } // stopped at break-even after TP1+
-      if (hit(tp[2])) { outcome = "tp3"; r = partialR(tp, s.entry.mid, risk, 3, 3); exitIdx = k; break; }
+      if (stopHit && reached > 0) { outcome = (`tp${reached}`) as BacktestTrade["outcome"]; r = partialR(tp, px, risk, reached, 0); exitIdx = k; break; } // stopped at break-even after TP1+
+      if (hit(tp[2])) { outcome = "tp3"; r = partialR(tp, px, risk, 3, 3); exitIdx = k; break; }
       if (hit(tp[1])) reached = Math.max(reached, 2);
       else if (hit(tp[0])) reached = Math.max(reached, 1);
     }
     if (outcome === "expired") {
       const last = candles[exitIdx].close;
-      r = reached > 0 ? partialR(tp, s.entry.mid, risk, reached, 0, last) : ((last - s.entry.mid) * dir) / risk;
+      r = reached > 0 ? partialR(tp, px, risk, reached, 0, last) : ((last - px) * dir) / risk;
     }
     lastExitIdx = exitIdx;
-    trades.push({ ...base, outcome, r: round2(r), bars: exitIdx - fillIdx, mfePct: round2(mfe * 100), maePct: round2(mae * 100) });
+    trades.push({ ...base, outcome, r: round2(r - fee), bars: exitIdx - fillIdx, mfePct: round2(mfe * 100), maePct: round2(mae * 100) });
   }
   const filled = trades.filter((t) => t.outcome !== "no_fill");
   const wins = filled.filter((t) => t.r > 0).length;
@@ -149,13 +162,16 @@ export function backtest(tf: Timeframe, candles: Candle[], opts: BacktestOpts = 
       byBtc[`${side}|${b}`] = { n: ts.length, winRate: ts.length ? Math.round((ts.filter((t) => t.r > 0).length / ts.length) * 100) : null, avgR: ts.length ? round2(ts.reduce((s, t) => s + t.r, 0) / ts.length) : null };
     }
   }
+  const newer = opts.splitAt != null ? filled.filter((t) => t.time >= opts.splitAt!) : null;
+  const recent = newer ? { filled: newer.length, wins: newer.filter((t) => t.r > 0).length, losses: newer.filter((t) => t.r < 0).length, expired: newer.filter((t) => t.outcome === "expired").length, expectancyR: newer.length ? round2(newer.reduce((x, t) => x + t.r, 0) / newer.length) : null } : undefined;
   return {
+    ...(recent ? { recent } : {}),
     bySide, ...(byBtc ? { byBtc, btcSkipped } : {}),
     timeframe: tf, candles: candles.length, signals: trades.length, filled: filled.length, wins, losses, expired,
     winRate: filled.length ? Math.round((wins / filled.length) * 100) : null, avgR: filled.length ? round2(sumR / filled.length) : null,
     expectancyR: filled.length ? round2(sumR / filled.length) : null, profitFactor: grossLoss > 0 ? round2(grossWin / grossLoss) : grossWin > 0 ? 99 : null, maxDrawdownR: round2(dd),
     equity, trades: trades.slice(-60), byKind,
-    note: `Walk-forward over ${candles.length} candles, one position at a time, entry at zone touch within ${entryWindow} bars, exits at TP/SL first touch (30/30/40 split, stop to break-even after TP1), expiry after ${maxHold} bars. No fees or slippage; treat as a relative measure of edge, not a P&L forecast.`,
+    note: `Walk-forward over ${candles.length} candles, one position at a time, entry at zone touch within ${entryWindow} bars, exits at TP/SL first touch (30/30/40 split, stop to break-even after TP1), expiry after ${maxHold} bars. Includes ${FEE_PCT}% round-trip fees and fills at the first price in the zone; no slippage. Past results, not a forecast.`,
   };
 }
 
@@ -175,7 +191,9 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 /** Compact record of the engine on this chart for the category gates (last ~300 candles, walk-forward). */
 export function engineRecord(tf: Timeframe, candles: Candle[]): { n: number; winRate: number | null; expectancyR: number | null; sides: BacktestResult["bySide"] } | null {
   if (candles.length < 160) return null;
-  const r = backtest(tf, candles, { step: 5, minHistory: 120, maxHold: 40 });
+  // Under the trend plan only Confirmed trades count (they need 200 candles of history), on every candle.
+  const trend = currentGates().plan === "trend";
+  const r = backtest(tf, candles, trend ? { step: 1, minHistory: 200, maxHold: 30, onlyConfirmed: true } : { step: 5, minHistory: 120, maxHold: 40 });
   const filled = r.trades.filter((t) => t.outcome !== "no_fill");
   return { n: filled.length, winRate: r.winRate, expectancyR: r.expectancyR, sides: r.bySide };
 }

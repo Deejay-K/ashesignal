@@ -8,7 +8,7 @@ import { liveTaCategories, liveSpeculative, liveSpot, within } from "./live-oppo
 import { venueListings, venuesFor, VENUE_META, type VenueId } from "../venues";
 import { getOhlcv } from "./ohlcv";
 import { analyzeTimeframe } from "../ta/analysis";
-import { holdCheck, demoteRow, SCREEN_CANDLES } from "./signal-state";
+import { analyzeClosed, holdCheck, demoteRow, SCREEN_CANDLES } from "./signal-state";
 import type { Timeframe } from "../types";
 import { safe } from "../fetch";
 import { explainNoConfirmed, type WhyNone } from "./why";
@@ -140,7 +140,7 @@ async function verifyConfirmed(items: Opportunity[], sb: SupabaseClient, budgetM
     if (!d.setup) return;
     const r = await safe(getOhlcv({ symbol: i.symbol, coingeckoId: i.assetKey.slice(3) }, tf, SCREEN_CANDLES));
     if (!r.ok || r.data.quality !== "verified") return;
-    const a = analyzeTimeframe(tf, r.data.candles);
+    const a = analyzeClosed(tf, r.data.candles);
     if (!a) return;
     // Same rule as the screener: the signal stands until its stop, TP1, a faded score, a flip or old age ends it.
     const res = holdCheck({ a, candles: r.data.candles, setup: d.setup, since: i.firstSeen, tf });

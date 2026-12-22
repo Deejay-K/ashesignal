@@ -23,15 +23,23 @@ export interface VenueMeta {
   canShort: boolean;                      // offers perpetuals or spot margin (shorting) to most users
   note: string;
   color: string;
+  /** Spot fees at the entry tier, in percent per side (checked December 2026; they change with volume and region). */
+  fee: { maker: number; taker: number };
 }
 
 export const VENUE_META: Record<VenueId, VenueMeta> = {
-  binance: { id: "binance", label: "Binance", quotes: ["USDT", "FDUSD", "USDC"], instrument: (b, q) => `${b}${q}`, tradeUrl: (b, q) => `https://www.binance.com/en/trade/${b}_${q}?type=spot`, accounts: true, canShort: true, note: "Largest spot liquidity, all 10 timeframes. Not available to residents of Canada, the US and some other regions.", color: "#f3ba2f" },
-  okx: { id: "okx", label: "OKX", quotes: ["USDT", "USDC"], instrument: (b, q) => `${b}-${q}`, tradeUrl: (b, q) => `https://www.okx.com/trade-spot/${b.toLowerCase()}-${q.toLowerCase()}`, accounts: true, canShort: true, note: "Deep altcoin coverage, all timeframes, 300 candles per request.", color: "#ffffff" },
-  bybit: { id: "bybit", label: "Bybit", quotes: ["USDT", "USDC"], instrument: (b, q) => `${b}${q}`, tradeUrl: (b, q) => `https://www.bybit.com/trade/spot/${b}/${q}`, accounts: true, canShort: true, note: "Wide listing, all timeframes, up to 1000 candles.", color: "#f7a600" },
-  kraken: { id: "kraken", label: "Kraken", quotes: ["USD", "USDT", "USDC"], instrument: (b, q) => `${b === "BTC" ? "XBT" : b}/${q}`, tradeUrl: (b, q) => `https://pro.kraken.com/app/trade/${b.toLowerCase()}-${q.toLowerCase()}`, accounts: true, canShort: true, note: "USD pairs, regulated in Canada/US/EU. 12h and 1M candles are resampled.", color: "#5741d9" },
-  coinbase: { id: "coinbase", label: "Coinbase", quotes: ["USD", "USDT", "USDC"], instrument: (b, q) => `${b}-${q}`, tradeUrl: (b, q) => `https://www.coinbase.com/advanced-trade/spot/${b}-${q}`, accounts: true, canShort: false, note: "USD pairs, regulated in Canada/US. Spot only: LONG setups can be placed, SHORT setups cannot (no margin or perpetuals). 30m, 4h, 1w and 1M candles are resampled.", color: "#0052ff" },
+  binance: { id: "binance", label: "Binance", quotes: ["USDT", "FDUSD", "USDC"], instrument: (b, q) => `${b}${q}`, tradeUrl: (b, q) => `https://www.binance.com/en/trade/${b}_${q}?type=spot`, accounts: true, canShort: true, note: "Largest spot liquidity, all 10 timeframes. Not available to residents of Canada, the US and some other regions.", color: "#f3ba2f", fee: { maker: 0.1, taker: 0.1 } },
+  okx: { id: "okx", label: "OKX", quotes: ["USDT", "USDC"], instrument: (b, q) => `${b}-${q}`, tradeUrl: (b, q) => `https://www.okx.com/trade-spot/${b.toLowerCase()}-${q.toLowerCase()}`, accounts: true, canShort: true, note: "Deep altcoin coverage, all timeframes, 300 candles per request.", color: "#ffffff", fee: { maker: 0.1, taker: 0.1 } },
+  bybit: { id: "bybit", label: "Bybit", quotes: ["USDT", "USDC"], instrument: (b, q) => `${b}${q}`, tradeUrl: (b, q) => `https://www.bybit.com/trade/spot/${b}/${q}`, accounts: true, canShort: true, note: "Wide listing, all timeframes, up to 1000 candles.", color: "#f7a600", fee: { maker: 0.1, taker: 0.1 } },
+  kraken: { id: "kraken", label: "Kraken", quotes: ["USD", "USDT", "USDC"], instrument: (b, q) => `${b === "BTC" ? "XBT" : b}/${q}`, tradeUrl: (b, q) => `https://pro.kraken.com/app/trade/${b.toLowerCase()}-${q.toLowerCase()}`, accounts: true, canShort: true, note: "USD pairs, regulated in Canada/US/EU. 12h and 1M candles are resampled.", color: "#5741d9", fee: { maker: 0.4, taker: 0.8 } },
+  coinbase: { id: "coinbase", label: "Coinbase", quotes: ["USD", "USDT", "USDC"], instrument: (b, q) => `${b}-${q}`, tradeUrl: (b, q) => `https://www.coinbase.com/advanced-trade/spot/${b}-${q}`, accounts: true, canShort: false, note: "USD pairs, regulated in Canada/US. Spot only: LONG setups can be placed, SHORT setups cannot (no margin or perpetuals). 30m, 4h, 1w and 1M candles are resampled.", color: "#0052ff", fee: { maker: 0.5, taker: 0.9 } },
 };
+
+/** Stage 61: what one round trip costs in R (limit order in, market or stop order out), for a stop this far away. */
+export function feeCostR(venue: VenueId, stopPct: number): { pct: number; r: number } {
+  const f = VENUE_META[venue].fee, pct = f.maker + f.taker;
+  return { pct: Math.round(pct * 100) / 100, r: stopPct > 0 ? Math.round((pct / stopPct) * 100) / 100 : 0 };
+}
 
 /** Binance exposed through the same Venue interface as the others. */
 export const binanceVenue: Venue & { allTickers: () => Promise<BulkTicker[]> } = {

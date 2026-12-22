@@ -36,10 +36,12 @@ export function StatCard({ label, value, sub, children }: { label: ReactNode; va
 
 export function Section({ title, right, children, className = "" }: { title: ReactNode; right?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card p-4 ${className}`}>
-      <div className="mb-3 flex items-center justify-between gap-2">
+    <section className={`card sect p-4 ${className}`}>
+      <div className="sect-head mb-3 flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold tracking-wide">{title}</h2>
         {right}
+        {/* Retro 95 theme only: a working minimize button (hidden in every other theme). */}
+        <input type="checkbox" className="win-min" aria-label="Minimize this section" title="Minimize" />
       </div>
       {children}
     </section>

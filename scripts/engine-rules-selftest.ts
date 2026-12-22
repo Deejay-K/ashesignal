@@ -6,6 +6,10 @@ import { btcDaily, btcDial } from "../src/lib/ta/btc-dial";
 import { analyzeTimeframe, DEFAULT_GATES, setRuntimeGates } from "../src/lib/ta/analysis";
 import { categorize } from "../src/lib/market/categorize";
 import { backtest } from "../src/lib/ta/backtest";
+import { closedCandles } from "../src/lib/ta/resample";
+import { repeatBlock } from "../src/lib/market/repeat";
+import { holdCheck } from "../src/lib/market/signal-state";
+import { feeCostR } from "../src/lib/venues";
 import { labVariants, aggregate, decideAdoption, ADOPT, type VariantAgg } from "../src/lib/ta/lab";
 import { sanitize } from "../src/lib/engine-config";
 import { findPivots, type Level } from "../src/lib/ta/levels";
@@ -60,6 +64,8 @@ const lvl = (price: number, kind: "support" | "resistance", touches = 3): Level 
   const weak = [...c]; weak[30] = C(30, 100.5, 103, 100.4, 102.8, 120);
   check("retest: a break on weak volume does not count", detectRetest(weak, [lvl(102, "resistance")], 1, avg) === null);
 }
+// The rules below belong to the classic rule book; the trend plan has its own tests further down.
+setRuntimeGates({ plan: "classic" });
 // ---------- Range ----------
 {
   const levels = [lvl(95, "support"), lvl(105, "resistance")];
@@ -154,7 +160,7 @@ const lvl = (price: number, kind: "support" | "resistance", touches = 3): Level 
 }
 // ---------- Lab variants and adoption ----------
 {
-  const live = { ...DEFAULT_GATES };
+  const live = { ...DEFAULT_GATES, plan: "classic" as const };
   const vs = labVariants(live);
   check("lab: one 'With' variant per rule while it is off", ["lean", "withTrend", "deviation", "retest", "rangeMode"].every((k) => vs.find((v) => v.id === `rule_${k}`)?.label.startsWith("With:")));
   check("lab: the other BTC modes and R:R 2:1 are tested", !!vs.find((v) => v.id === "btc_dial") && !!vs.find((v) => v.id === "btc_off") && !vs.find((v) => v.id === "btc_block") && !!vs.find((v) => v.id === "rr2"));
@@ -163,16 +169,18 @@ const lvl = (price: number, kind: "support" | "resistance", touches = 3): Level 
   check("lab: variant labels have no long dashes", !DASH.test(JSON.stringify(vs.map((v) => v.label))));
   const ag = (id: string, filled: number, wins: number, losses: number, exp: number): VariantAgg => ({ id, label: id, group: "rules", charts: 100, filled, wins, losses, expired: 0, winRate: Math.round((100 * wins) / (wins + losses)), expectancyR: exp, profitFactor: null, byTf: {}, adoptable: true });
   const prod = ag("production", 300, 150, 150, 0.1);
-  const ok = { charts: 100, hoursSinceChange: 100 };
+  const newer = [prod, ag("rule_deviation", 110, 60, 50, 0.25), ag("btc_dial", 120, 70, 50, 0.3), ag("rule_lean", 120, 60, 60, 0.3), ag("rule_retest", 40, 30, 10, 0.5), ag("rule_rangeMode", 120, 50, 70, 0.4)];
+  const ok = { charts: 100, hoursSinceChange: 400, newer };
   check("adopt: a clear winner is adopted", decideAdoption([prod, ag("rule_deviation", 280, 150, 130, 0.2)], vs, ok)?.variant.id === "rule_deviation");
   check("adopt: the best of several, one at a time", decideAdoption([prod, ag("rule_deviation", 280, 150, 130, 0.2), ag("btc_dial", 320, 170, 150, 0.3)], vs, ok)?.variant.id === "btc_dial");
   check("adopt: too small a gain is not adopted", decideAdoption([prod, ag("rule_lean", 300, 150, 150, 0.13)], vs, ok) === null);
   check("adopt: a winner with too few trades is not adopted", decideAdoption([prod, ag("rule_retest", 90, 60, 30, 0.5)], vs, ok) === null);
   check("adopt: giving up too much win rate is not adopted", decideAdoption([prod, ag("rule_rangeMode", 300, 120, 180, 0.3)], vs, ok) === null);
-  check("adopt: nothing before 90 charts are re-tested", decideAdoption([prod, ag("btc_dial", 320, 170, 150, 0.3)], vs, { charts: 60, hoursSinceChange: 100 }) === null);
-  check(`adopt: nothing within ${ADOPT.minHoursBetween} h of the last change`, decideAdoption([prod, ag("btc_dial", 320, 170, 150, 0.3)], vs, { charts: 100, hoursSinceChange: 10 }) === null);
+  check("adopt: nothing before 90 charts are re-tested", decideAdoption([prod, ag("btc_dial", 320, 170, 150, 0.3)], vs, { ...ok, charts: 60 }) === null);
+  check(`adopt: nothing within ${ADOPT.minHoursBetween} h of the last change`, decideAdoption([prod, ag("btc_dial", 320, 170, 150, 0.3)], vs, { ...ok, hoursSinceChange: 10 }) === null);
+  check("adopt: a rule that did not win on the newest candles is not adopted", decideAdoption([prod, ag("btc_dial", 320, 170, 150, 0.3)], vs, { ...ok, newer: [prod, ag("btc_dial", 120, 60, 60, 0.05)] }) === null);
   check("adopt: fixed variants (no patch) are never adopted automatically", decideAdoption([prod, { ...ag("band30", 400, 230, 170, 0.6), group: "band" }], vs, ok) === null);
-  const rows = [{ asset_key: "cg:a", timeframe: "4h", variant: "production", filled: 10, wins: 6, losses: 4, expired: 0, expectancy_r: 0.2, profit_factor: 1.5, updated_at: "x" }, { asset_key: "cg:b", timeframe: "1h", variant: "production", filled: 30, wins: 12, losses: 18, expired: 0, expectancy_r: -0.1, profit_factor: 0.8, updated_at: "x" }];
+  const rows = [{ asset_key: "cg:a", timeframe: "4h", variant: "v61:production", filled: 10, wins: 6, losses: 4, expired: 0, expectancy_r: 0.2, profit_factor: 1.5, updated_at: "x" }, { asset_key: "cg:b", timeframe: "1h", variant: "v61:production", filled: 30, wins: 12, losses: 18, expired: 0, expectancy_r: -0.1, profit_factor: 0.8, updated_at: "x" }];
   const p = aggregate(rows, vs).find((v) => v.id === "production")!;
   check("aggregate: pooled by trades", p.filled === 40 && p.winRate === 45 && p.expectancyR === -0.03, p);
   check("settings: switches and BTC mode survive the safety filter", JSON.stringify(sanitize({ lean: true, deviation: false, btcMode: "dial", band: 40, junk: 1, retest: "yes" })) === JSON.stringify({ lean: true, deviation: false, btcMode: "dial", band: 40 }), sanitize({ lean: true, deviation: false, btcMode: "dial", band: 40, junk: 1, retest: "yes" }));
@@ -183,8 +191,43 @@ const lvl = (price: number, kind: "support" | "resistance", touches = 3): Level 
   const trend: Candle[] = Array.from({ length: 260 }, (_, i) => { const p = 100 + i * 0.25 + 3 * Math.sin(i / 5); return C(i, p - 0.3, p + 0.9, p - 1.1, p, 1000 + (i % 7) * 50); });
   setRuntimeGates({ lean: true });
   const viaRuntime = analyzeTimeframe("4h", trend)!;
-  setRuntimeGates({});
+  setRuntimeGates({ plan: "classic" });
   check("an adopted switch (runtime config) changes the live engine", !viaRuntime.reasons.some((r) => /VWAP/.test(r.text)));
+}
+// ---------- Stage 61: the trend plan ----------
+{
+  setRuntimeGates({});
+  // 240 slow candles, then a strong push up: above the 200 SMA and well over 2 ATR from the 20 EMA.
+  const mk = (sign: 1 | -1, push: number): Candle[] => Array.from({ length: 260 }, (_, i) => { const p = 200 + sign * (i * 0.05 + 1.2 * Math.sin(i / 5) + Math.max(0, i - 250) * push); return C(i, p - sign * 0.3, p + 0.8, p - 0.8, p, 1000 + (i > 250 ? 900 : (i % 7) * 40)); });
+  const up = analyzeTimeframe("4h", mk(1, 1.4))!, s = up.setup!;
+  check("trend plan: a strong move above the 200 SMA is a Confirmed long", s.side === "LONG" && s.kind === "confirmed", { side: s.side, kind: s.kind, gaps: s.quality });
+  const A = up.volatility.atr, near = (x: number, y: number) => Math.abs(x - y) < 1e-6 * y;
+  check("trend plan: stop 2.5 ATR, targets 2 / 3.5 / 6 ATR", near(s.stopLosses[0].price, up.price - 2.5 * A) && [2, 3.5, 6].every((n, k) => near(s.takeProfits[k].price, up.price + n * A)));
+  const dn = analyzeTimeframe("4h", mk(-1, 1.4))!.setup!;
+  check("trend plan: mirrored for shorts", dn.side === "SHORT" && dn.kind === "confirmed" && dn.stopLosses[0].price > dn.entry.mid && dn.takeProfits[0].price < dn.entry.mid, dn.quality);
+  const h1 = analyzeTimeframe("1h", mk(1, 1.4))!.setup!;
+  check("trend plan: the same chart on 1h is never Confirmed", h1.kind !== "confirmed" && h1.quality.confirmGaps.some((g) => /1h setups are not sent/.test(g)), h1.quality);
+  const calm = analyzeTimeframe("4h", mk(1, 0))!.setup!;
+  check("trend plan: a quiet chart is not Confirmed and says why", calm.kind !== "confirmed" && [...calm.quality.confirmGaps, ...calm.quality.issues].length > 0, calm.quality);
+  const short = analyzeTimeframe("4h", mk(1, 1.4).slice(-120))!.setup!;
+  check("trend plan: under 200 candles is not Confirmed", short.kind !== "confirmed");
+  check("classic rules still available", analyzeTimeframe("4h", mk(1, 1.4), { plan: "classic" })!.setup!.takeProfits[0].basis !== s.takeProfits[0].basis);
+  const now = 1_800_000_000_000, H4 = 14_400_000;
+  const ks = [C(0, 1, 1, 1, 1), C(1, 1, 1, 1, 1)].map((k, i) => ({ ...k, time: (now - (2 - i) * H4) / 1000 }));
+  check("closed candles: a finished last candle stays", closedCandles(ks, H4, now).length === 2);
+  check("closed candles: the running one is dropped", closedCandles(ks, H4, now - 60_000).length === 1);
+  const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+  check("no repeats: same side within 48 h on 4h waits", !!repeatBlock(s, up.price, "4h", [{ side: "LONG", created_at: at(20) }], now));
+  check("no repeats: after 48 h, or the other side, is fine", !repeatBlock(s, up.price, "4h", [{ side: "LONG", created_at: at(50) }, { side: "SHORT", created_at: at(2) }], now));
+  check("no late calls: price already at TP1 or past the stop", !!repeatBlock(s, s.takeProfits[0].price, "4h", [], now) && !!repeatBlock(s, s.stopLosses[0].price, "4h", [], now));
+  const frozen: any = { side: "LONG", kind: "confirmed", entry: s.entry, takeProfits: s.takeProfits, stopLosses: s.stopLosses };
+  const cooled: any = { ...up, score: 2, setup: null };
+  check("hold: a cooling score does not end a trend-plan call", holdCheck({ a: cooled, candles: [], setup: frozen, since: at(5), tf: "4h", now }).held && !holdCheck({ a: cooled, candles: [], setup: frozen, since: at(5), tf: "4h", now, plan: "classic" }).held);
+  check("fees: 1.4% on a 5% stop costs 0.28R, 0.2% costs 0.04R", feeCostR("coinbase", 5).r === 0.28 && feeCostR("binance", 5).r === 0.04);
+  check("trend variants: live rules first, old rules never adopted by themselves", labVariants({ ...DEFAULT_GATES })[0].id === "production" && !labVariants({ ...DEFAULT_GATES }).find((v) => v.id === "classic")!.patch);
+  const bt = backtest("4h", mk(1, 1.4), { step: 1, minHistory: 200, onlyConfirmed: true, splitAt: 0 });
+  check("backtest: the newest part is counted apart", bt.recent?.filled === bt.filled, bt.recent);
+  check("trend plan texts: no long dashes", !DASH.test(JSON.stringify([s, dn, h1.quality, calm.quality, labVariants({ ...DEFAULT_GATES })])));
 }
 // ---------- Lab speed (the worker gives the Lab 45 s per run) ----------
 {

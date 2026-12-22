@@ -1,7 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Stage 52 offline tests for the signal ledger rules (no network, no database).
 // Run: npx esbuild scripts/ledger-selftest.ts --bundle --platform=node --outfile=/tmp/ledger-test.cjs && node /tmp/ledger-test.cjs
-import { gradeSignal, statsOf, specCheck, PRESETS, withCustom, cleanCustom, cleanWatchlist, cleanOffset, type LedgerSignal } from "../src/lib/ledger";
+import { fillPrice, gradeSignal, statsOf, specCheck, PRESETS, withCustom, cleanCustom, cleanWatchlist, cleanOffset, type LedgerSignal } from "../src/lib/ledger";
 import { alertPlan } from "../src/lib/watchdog";
 import { RELEASES, releaseHtml, releaseText, unannounced } from "../src/lib/changelog";
 import { decideConfirmed, decideSpec, localDayStart, type Recipient } from "../src/lib/delivery";
@@ -17,7 +17,7 @@ const H = 3600;
 // Long 1h signal: entry zone 99-101 (mid 100), stop 97 (risk 3), TP1 103 (1R), TP2 106 (2R), TP3 109 (3R)
 const L: LedgerSignal = { side: "LONG", timeframe: "1h", created_at: new Date(T0 * 1000).toISOString(), entry_low: 99, entry_high: 101, entry_mid: 100, sl1: 97, tp1: 103, tp2: 106, tp3: 109 };
 const c = (i: number, low: number, high: number, close = (low + high) / 2): Candle => ({ time: T0 + i * H, open: close, high, low, close, volume: 1 });
-const fill = c(0, 99.5, 99.9); // touches the zone, no levels
+const fill = c(0, 99.5, 100.5); // opens at 100, inside the zone: filled at 100
 const now = (i: number) => (T0 + i * H) * 1000;
 const run = (sig: LedgerSignal, candles: Candle[], o: { now?: number; maxCandlesAfterFill?: number } = {}) => gradeSignal(sig, candles, { now: o.now ?? now(candles.length + 1), maxCandlesAfterFill: o.maxCandlesAfterFill ?? 36 });
 
@@ -60,6 +60,11 @@ check("1d on 1h candles: expires 240 hours after the fill", dExp?.outcome === "e
 // Force close when a signal is about to leave the grading window
 check("force close: a filled open trade closes at the last price", gradeSignal(L, [fill, c(1, 100.5, 101, 101)], { maxCandlesAfterFill: 36, forceClose: true, now: now(2) })?.outcome === "expired");
 check("force close: an unfilled signal is never entered", gradeSignal(L, [c(0, 101.2, 102)], { maxCandlesAfterFill: 36, forceClose: true, now: now(1) })?.outcome === "no_fill");
+
+// Stage 61: the fill is the first price inside the zone, not its middle.
+check("fill price: opens above the zone, comes down = the top edge; opens inside = the open", fillPrice(L, 102) === 101 && fillPrice(L, 99.7) === 99.7 && fillPrice({ ...L, side: "SHORT" }, 98) === 99);
+g = run(L, [{ time: T0, open: 102, high: 102.2, low: 100.5, close: 101.5, volume: 1 }, c(1, 101, 103.5), c(2, 100.5, 101.5)]);
+check("filled at the top edge (101, risk 4): TP1 pays 0.3 x 0.5R, not 0.3R", g?.outcome === "tp1" && g.r === 0.15, g);
 
 // Short side mirrors the long: entry 100, stop 103, TP1 97 (1R), TP2 94 (2R)
 const S: LedgerSignal = { side: "SHORT", timeframe: "1h", created_at: new Date(T0 * 1000).toISOString(), entry_low: 99, entry_high: 101, entry_mid: 100, sl1: 103, tp1: 97, tp2: 94, tp3: null };

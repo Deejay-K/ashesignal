@@ -35,6 +35,8 @@ export function categorize(a: TimeframeAnalysis, ctx: CategorizeContext = {}): {
     return against ? `${h.timeframe} disagrees: trend ${h.trend.direction}, score ${h.score > 0 ? "+" : ""}${h.score}. Trading against the higher timeframe is where most stops get hit.` : null;
   })();
   const recGap = (() => {
+    // Stage 61: the trend plan was tested on many coins at once; one chart's few past trades are shown, not used as a gate.
+    if (currentGates().plan === "trend") return null;
     const r = ctx.record;
     if (!s || s.kind !== "confirmed" || !r || r.n < RECORD_MIN_TRADES) return null;
     if ((r.winRate ?? 0) < RECORD_MIN_WINRATE || (r.expectancyR ?? 0) <= 0) return `The engine's recent record on this chart is weak: ${r.winRate ?? 0}% winners over ${r.n} signals, ${r.expectancyR ?? 0}R per trade. Not confirmed until the record improves.`;
@@ -49,9 +51,9 @@ export function categorize(a: TimeframeAnalysis, ctx: CategorizeContext = {}): {
     if (ctx.regime?.note) qualifies.push(ctx.regime.note);
     if (a.breakout.type) qualifies.push(`Level ${a.breakout.type}: ${a.breakout.note}`);
     for (const p of a.patterns.confirmed.slice(0, 2)) qualifies.push(`Confirmed ${p.bias} pattern: ${p.name} (${Math.round(p.confidence * 100)}%).`);
-    if (a.trend.direction !== "sideways") qualifies.push(`Trend confirmation: ${a.trend.direction} on the EMA stack${a.trend.sma200 != null ? `, price ${a.price > a.trend.sma200 ? "above" : "below"} the 200 SMA` : ""}.`);
+    if (a.trend.direction !== "sideways") qualifies.push(`Trend: ${a.trend.direction} on the EMA stack${a.trend.sma200 != null ? `, price ${a.price > a.trend.sma200 ? "above" : "below"} the 200 SMA` : ""}.`);
     if (a.volume.ratio >= 1) qualifies.push(`Volume ${a.volume.ratio.toFixed(2)}x average (${a.volume.trend}).`);
-    qualifies.push(`TP1 ${s.takeProfits[0].rr}R, TP2 ${s.riskRewardTp2}R against a level-based stop; confidence ${s.confidence}%.`);
+    qualifies.push(`TP1 ${s.takeProfits[0].rr}R, TP2 ${s.riskRewardTp2}R ${currentGates().plan === "trend" ? "against a 2.5 ATR stop" : "against a level-based stop"}; confidence ${s.confidence}%.`);
     if (ctx.htf) qualifies.push(`Higher timeframe (${ctx.htf.timeframe}) agrees: trend ${ctx.htf.trend.direction}, score ${ctx.htf.score > 0 ? "+" : ""}${ctx.htf.score}.`);
     if (ctx.record && ctx.record.n >= RECORD_MIN_TRADES) qualifies.push(`Engine record on this chart: ${ctx.record.winRate}% winners over ${ctx.record.n} recent signals, ${ctx.record.expectancyR}R per trade.`);
     else if (ctx.record) qualifies.push(`Engine record on this chart: only ${ctx.record.n} recent signals (not enough to grade).`);

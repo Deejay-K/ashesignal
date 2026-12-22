@@ -3,7 +3,7 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { supabaseServer } from "@/lib/supabase/server";
 import { DEFAULT_GATES } from "@/lib/ta/analysis";
 import { ensureEngineConfig, invalidateEngineConfig, isAdminEmail, sanitize } from "@/lib/engine-config";
-import { LAB_VARIANTS } from "@/lib/ta/lab";
+import { labVariants } from "@/lib/ta/lab";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +14,7 @@ export async function GET() {
   const { data: hist } = sb ? await sb.from("engine_config_history").select("*").eq("key", "gates").order("changed_at", { ascending: false }).limit(20) : { data: [] };
   const ss = await supabaseServer();
   const email = ss ? (await ss.auth.getUser()).data.user?.email : null;
-  return NextResponse.json({ defaults: DEFAULT_GATES, live, history: hist ?? [], canEdit: isAdminEmail(email), adminConfigured: !!process.env.ADMIN_EMAILS, variants: LAB_VARIANTS.map((v) => ({ id: v.id, label: v.label, gates: v.opts.gates ?? {}, htfFilter: !!v.opts.htfFilter })) });
+  return NextResponse.json({ defaults: DEFAULT_GATES, live, history: hist ?? [], canEdit: isAdminEmail(email), adminConfigured: !!process.env.ADMIN_EMAILS, variants: labVariants(live).map((v) => ({ id: v.id, label: v.label, gates: v.opts.gates ?? {}, htfFilter: !!v.opts.htfFilter })) });
 }
 
 /** POST { gates: {...}, note } (admin) - adopt new thresholds; { reset: true } restores defaults. */

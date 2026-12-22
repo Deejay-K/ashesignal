@@ -60,7 +60,7 @@ export const LESSONS: Lesson[] = [
     id: "categories", short: "Categories", title: "Confirmed, Watching, Speculative, Spot", emoji: "🗂", minutes: 3,
     summary: "What each Trading Discovery category means and which ones to act on.",
     body: [
-      "Confirmed: every engine gate passed (trend, a real trigger, volume, R:R, higher timeframe agreement, the engine's own record on that chart, market regime). These are the only setups the rules say to take.",
+      "Confirmed: every rule of the trend plan passed on a closed 4h or 1d candle (long-term trend, a strong move, score, higher timeframe agreement). These are the only setups the rules say to take.",
       "Watching: structure is building but something is missing. Each card says what. Set a 'when it confirms' alert instead of entering early.",
       "Speculative: new launches, memecoins, unusual volume. High risk by definition. If you touch them, use money you can lose completely.",
       "Spot investments: buy and hold ideas with an accumulation zone. No leverage, slow, built with a DCA plan.",

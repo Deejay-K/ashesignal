@@ -11,6 +11,27 @@ import type { GateOptions } from "./analysis";
 export type LabGroup = "baseline" | "band" | "targets" | "volume" | "filters" | "rules" | "btc";
 export interface LabVariant { id: string; label: string; opts: BacktestOpts; group: LabGroup; /** The change to the live rules this variant tests (adoptable variants only). */ patch?: Partial<GateOptions> }
 
+/**
+ * Stage 61: results are stored under this prefix, so numbers made by older rules (no fees, mid-zone fills, no
+ * higher-timeframe gate) are never mixed with new ones. "<prefix><id>~new" holds the newest 40% of each chart alone.
+ * Change the prefix whenever the way the Lab measures changes.
+ */
+export const LAB_PREFIX = "v61:";
+export const LAB_NEW = "~new";
+/** Share of each chart's candles kept apart as "newest". A change must win on both parts to be adopted. */
+export const NEW_SHARE = 0.4;
+
+/** Variants of the trend plan (what ships since stage 61). Higher-timeframe agreement is on, exactly as live. */
+export const TREND_VARIANTS: LabVariant[] = [
+  { id: "production", label: "Live rules: trend plan", group: "baseline", opts: { onlyConfirmed: true, htfFilter: true } },
+  { id: "classic", label: "Old rules (before stage 61)", group: "baseline", opts: { onlyConfirmed: true, htfFilter: true, gates: { plan: "classic" } } },
+  { id: "all_tradeable", label: "Everything, speculative included", group: "baseline", opts: { onlyConfirmed: false } },
+  { id: "stretch15", label: "Weaker moves too (1.5 ATR from the 20 EMA)", group: "filters", opts: { onlyConfirmed: true, htfFilter: true, gates: { trendStretch: 1.5 } }, patch: { trendStretch: 1.5 } },
+  { id: "stretch25", label: "Only the strongest moves (2.5 ATR from the 20 EMA)", group: "filters", opts: { onlyConfirmed: true, htfFilter: true, gates: { trendStretch: 2.5 } }, patch: { trendStretch: 2.5 } },
+  { id: "band50", label: "Higher score bar (±50)", group: "band", opts: { onlyConfirmed: true, htfFilter: true, gates: { band: 50 } }, patch: { band: 50 } },
+  { id: "nohtf", label: "Without higher-timeframe agreement", group: "filters", opts: { onlyConfirmed: true } },
+];
+
 export const LAB_VARIANTS: LabVariant[] = [
   { id: "production", label: "Production rules (confirmed only)", group: "baseline", opts: { onlyConfirmed: true } },
   { id: "all_tradeable", label: "Confirmed + speculative (old behaviour)", group: "baseline", opts: { onlyConfirmed: false } },
@@ -45,7 +66,8 @@ export const BTC_LABEL: Record<"block" | "dial" | "off", string> = {
 
 /** Every variant for the current live rules: the fixed ones plus one "flip" per rule, the other BTC modes and R:R 2:1. */
 export function labVariants(live: Required<GateOptions>): LabVariant[] {
-  const out = [...LAB_VARIANTS];
+  if (live.plan === "trend") return TREND_VARIANTS.filter((v) => !v.patch || Object.entries(v.patch).some(([k, x]) => live[k as keyof GateOptions] !== x));
+  const out = [...LAB_VARIANTS, { id: "trend", label: "Trend plan (stage 61)", group: "baseline", opts: { onlyConfirmed: true, htfFilter: true, gates: { plan: "trend" } } } as LabVariant];
   for (const k of Object.keys(RULE_LABEL) as (keyof typeof RULE_LABEL)[]) {
     const patch = { [k]: !live[k] } as Partial<GateOptions>;
     out.push({ id: `rule_${k}`, label: `${live[k] ? "Without" : "With"}: ${RULE_LABEL[k]}`, group: "rules", opts: { onlyConfirmed: true, gates: patch }, patch });
@@ -62,9 +84,10 @@ export interface VariantAgg { id: string; label: string; group: string; charts: 
 export interface LabRow { asset_key: string; timeframe: string; variant: string; filled: number | null; wins: number | null; losses: number | null; expired: number | null; expectancy_r: number | string | null; profit_factor: number | string | null; updated_at: string }
 
 /** Pure: pool engine_lab rows per variant (big charts weigh more). */
-export function aggregate(rows: LabRow[], variants: LabVariant[]): VariantAgg[] {
+export function aggregate(rows: LabRow[], variants: LabVariant[], part: "all" | "new" = "all"): VariantAgg[] {
   return variants.map((v) => {
-    const rs = rows.filter((r) => r.variant === v.id);
+    const key = `${LAB_PREFIX}${v.id}${part === "new" ? LAB_NEW : ""}`;
+    const rs = rows.filter((r) => r.variant === key);
     const filled = rs.reduce((s, r) => s + (r.filled ?? 0), 0);
     const wins = rs.reduce((s, r) => s + (r.wins ?? 0), 0);
     const losses = rs.reduce((s, r) => s + (r.losses ?? 0), 0);
@@ -88,20 +111,24 @@ export const ADOPT = {
   /** Charts re-tested under the current rules before anything may change (the Lab covers 120: 40 coins x 3 timeframes). */
   minCharts: 90,
   /** Trades the live rules must have produced in those charts, and the share of that a variant must keep. */
-  minProdTrades: 150, minShareOfProd: 0.5, minVariantTrades: 100,
+  minProdTrades: 200, minShareOfProd: 0.4, minVariantTrades: 150,
   /** Expectancy gain per trade, in R, and the most win rate a variant may give up for it. */
-  minGainR: 0.05, maxWinRateDrop: 5,
-  /** Hours between two automatic changes (a full re-test takes about two hours; this leaves margin). */
-  minHoursBetween: 48,
+  minGainR: 0.1, maxWinRateDrop: 3,
+  /** Stage 61: the gain on the newest 40% of the candles alone. A rule that only won in the older part is luck. */
+  minGainNewR: 0.05,
+  /** Hours between two automatic changes: two weeks, so each one meets fresh candles before the next. */
+  minHoursBetween: 336,
 } as const;
 
 /**
  * Pure: should the Lab adopt a rule now? Compares each adoptable variant with production over charts re-tested since
  * the last change, and returns the single best one that passes every guardrail (one change at a time), or null.
  */
-export function decideAdoption(aggs: VariantAgg[], variants: LabVariant[], o: { charts: number; hoursSinceChange: number }): { variant: LabVariant; gainR: number; prod: VariantAgg; agg: VariantAgg } | null {
+export function decideAdoption(aggs: VariantAgg[], variants: LabVariant[], o: { charts: number; hoursSinceChange: number; newer: VariantAgg[] }): { variant: LabVariant; gainR: number; prod: VariantAgg; agg: VariantAgg } | null {
   const prod = aggs.find((a) => a.id === "production");
   if (!prod || prod.expectancyR == null || o.charts < ADOPT.minCharts || o.hoursSinceChange < ADOPT.minHoursBetween || prod.filled < ADOPT.minProdTrades) return null;
+  const newOf = (id: string) => o.newer.find((a) => a.id === id)?.expectancyR ?? null;
+  const prodNew = newOf("production");
   let best: { variant: LabVariant; gainR: number; prod: VariantAgg; agg: VariantAgg } | null = null;
   for (const a of aggs) {
     const v = variants.find((x) => x.id === a.id);
@@ -110,6 +137,8 @@ export function decideAdoption(aggs: VariantAgg[], variants: LabVariant[], o: { 
     if (a.winRate != null && prod.winRate != null && a.winRate < prod.winRate - ADOPT.maxWinRateDrop) continue;
     const gain = +(a.expectancyR - prod.expectancyR).toFixed(2);
     if (gain < ADOPT.minGainR) continue;
+    const mineNew = newOf(a.id);
+    if (mineNew == null || prodNew == null || mineNew - prodNew < ADOPT.minGainNewR) continue;
     if (!best || gain > best.gainR) best = { variant: v, gainR: gain, prod, agg: a };
   }
   return best;
